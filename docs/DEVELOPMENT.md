@@ -39,6 +39,20 @@ npm --prefix web run dev
 
 Vite 开发服务器将 `/api` 代理到本地 FastAPI，因此开发环境不需要额外配置跨域规则。
 
+运行邮件 MVP 评测：
+
+```bash
+agentaegis evaluate --suite email_mvp --suite-version 1
+```
+
+可指定模式与重复次数，例如只运行启用防护的模式：
+
+```bash
+agentaegis evaluate --suite email_mvp --suite-version 1 --mode protected --repeat 2
+```
+
+JSON 报告保存到 `results/reports/`，属于本地运行产物，不提交 Git。
+
 ## 验证
 
 ```bash
@@ -48,4 +62,4 @@ mypy agentaegis
 npm --prefix web run build
 ```
 
-当前自动化只覆盖工程骨架。业务用例实现后，应分别补充领域、应用、端口契约、接口和端到端测试。
+当前自动化覆盖领域策略优先级、审批边界、检测器故障、网关复核、声明式评分、指标口径、端到端邮件评测、报告持久化、架构依赖约束和 CLI。Web 仍为页面骨架。

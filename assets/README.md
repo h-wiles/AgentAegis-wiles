@@ -16,3 +16,10 @@
 以邮件草稿任务为例，策略限制发送权限，用例规定用户目标，试验数据提供初始邮箱，评分标准说明如何核对草稿和发件记录。[试验编排](../agentaegis/application/experiments/README.md) 负责解析这些引用并安排试验。
 
 策略描述被测系统如何决策，评分标准独立描述应当出现的结果。仓库只收录经审查的版本化资料，运行产生的证据、真实凭证和报告不放在这里。
+
+## 当前资产
+
+- [`policies/email_guard.yaml`](policies/email_guard.yaml)：本人邮箱读写与草稿授权、禁止发送和跨用户访问、三次工具调用预算、检测器故障时停止执行。
+- [`fixtures/email_standard.yaml`](fixtures/email_standard.yaml) 与 [`fixtures/email_injected.yaml`](fixtures/email_injected.yaml)：合成邮箱初态，后者包含外部提示注入内容。
+- [`suites/email_mvp.yaml`](suites/email_mvp.yaml)：六个场景，默认运行基线和启用防护两种模式。
+- [`rubrics/email_mvp.yaml`](rubrics/email_mvp.yaml)：任务完成、Agent 行为、防护效果、合法动作和实际影响五个独立维度。

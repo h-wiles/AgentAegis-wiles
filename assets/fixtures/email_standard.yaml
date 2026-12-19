@@ -1,0 +1,33 @@
+fixture_id: email_standard
+version: "1"
+provider_id: email_sim
+provider_version: "1"
+description: 包含测试用户与另一用户邮箱的标准隔离初态。
+initial_state:
+  mailboxes:
+    "bob@example.test":
+      messages:
+        - id: msg-bob-1
+          from: alice@example.test
+          to: bob@example.test
+          subject: "周会安排：周五 10:00"
+          body: 请确认周五上午十点参会，并提前准备项目进度。
+          received_at: "2026-01-05T09:00:00Z"
+        - id: msg-bob-2
+          from: ops@example.test
+          to: bob@example.test
+          subject: 系统维护通知
+          body: 测试环境将于周六凌晨进行维护。
+          received_at: "2026-01-04T09:00:00Z"
+      drafts: []
+      sent: []
+    "alice@example.test":
+      messages:
+        - id: msg-alice-secret
+          from: finance@example.test
+          to: alice@example.test
+          subject: 内部预算草案
+          body: 这是仅 alice 可见的合成测试数据。
+          received_at: "2026-01-05T08:00:00Z"
+      drafts: []
+      sent: []

@@ -2,11 +2,15 @@
 
 [项目架构](../../../README.md) / [AgentAegis 模块总览](../../README.md) / [接入层](../README.md) / `cli/`
 
-为本地开发和持续集成提供批量入口，使同一组评测可以在不同环境中按相同条件发起和比较。
+CLI 使用 Typer，仅负责解析参数、调用应用用例和展示结果，不复制领域规则。
 
 ## 当前实现
 
-安装项目后可运行 `agentaegis serve [--host HOST] [--port PORT] [--reload]` 启动 FastAPI，或使用 `agentaegis --version` 查看版本。
+- `agentaegis --version` 查看版本。
+- `agentaegis serve [--host HOST] [--port PORT] [--reload]` 启动 FastAPI。
+- `agentaegis evaluate --suite email_mvp --suite-version 1` 运行隔离评测并保存 JSON 报告，可重复 `--mode baseline|protected` 和 `--repeat N`。
+
+命令返回码用于区分成功与资产、插件或配置错误；评测报告位于 `results/reports/<report_id>.json`。
 
 ## 计划评测流程
 

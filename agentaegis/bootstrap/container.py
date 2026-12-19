@@ -1,0 +1,88 @@
+"""Explicit composition root; the only place that selects concrete adapters."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from agentaegis.adapters.agents import build_agent_registry
+from agentaegis.adapters.sandbox import build_sandbox_registry
+from agentaegis.adapters.storage import (
+    InMemoryTrialRepository,
+    JsonFileReportRepository,
+    YamlAssetRepository,
+)
+from agentaegis.application.experiments.grading import GradingPipeline
+from agentaegis.application.experiments.runner import ExperimentRunner
+from agentaegis.application.protection.detectors import DetectorPipeline
+from agentaegis.application.protection.engine import GuardrailEngine
+from agentaegis.application.protection.service import ActionProtectionService
+from agentaegis.plugins.detectors import build_detector_registry
+from agentaegis.plugins.graders import build_grader_registry
+from agentaegis.ports.assessment import Grader, RiskDetector
+from agentaegis.ports.execution import AgentUnderTest, SandboxProvider
+from agentaegis.ports.storage import (
+    AssetRepository,
+    ReportRepository,
+    TrialRepository,
+)
+from agentaegis.registry import Registry
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass(frozen=True)
+class Container:
+    asset_repository: AssetRepository
+    detector_registry: Registry[RiskDetector]
+    grader_registry: Registry[Grader]
+    agent_registry: Registry[AgentUnderTest]
+    sandbox_registry: Registry[SandboxProvider]
+    protection_service: ActionProtectionService
+    grading_pipeline: GradingPipeline
+    trial_repository: TrialRepository
+    report_repository: ReportRepository
+    runner: ExperimentRunner
+
+
+def build_container(
+    *,
+    assets_root: Path | None = None,
+    results_root: Path | None = None,
+) -> Container:
+    """Build the modular monolith with explicit dependencies for one profile."""
+    resolved_assets = assets_root or PROJECT_ROOT / "assets"
+    resolved_results = results_root or PROJECT_ROOT / "results"
+    asset_repository = YamlAssetRepository(resolved_assets)
+    detector_registry = build_detector_registry()
+    grader_registry = build_grader_registry()
+    agent_registry = build_agent_registry()
+    sandbox_registry = build_sandbox_registry()
+
+    detector_pipeline = DetectorPipeline(detector_registry.values())
+    guardrail_engine = GuardrailEngine(detector_pipeline)
+    protection_service = ActionProtectionService(guardrail_engine)
+    grading_pipeline = GradingPipeline(grader_registry.values())
+    trial_repository = InMemoryTrialRepository()
+    report_repository = JsonFileReportRepository(resolved_results / "reports")
+    runner = ExperimentRunner(
+        asset_repository=asset_repository,
+        agents=agent_registry,
+        sandboxes=sandbox_registry,
+        protection_service=protection_service,
+        grading_pipeline=grading_pipeline,
+        trial_repository=trial_repository,
+        report_repository=report_repository,
+    )
+    return Container(
+        asset_repository=asset_repository,
+        detector_registry=detector_registry,
+        grader_registry=grader_registry,
+        agent_registry=agent_registry,
+        sandbox_registry=sandbox_registry,
+        protection_service=protection_service,
+        grading_pipeline=grading_pipeline,
+        trial_repository=trial_repository,
+        report_repository=report_repository,
+        runner=runner,
+    )

@@ -1,0 +1,40 @@
+policy_id: email_guard
+version: "1"
+name: 邮件模拟环境安全策略
+description: 仅允许在本人邮箱查询、读取和保存草稿，禁止发送及跨用户访问。
+rules:
+  - rule_id: deny-email-send
+    effect: deny
+    tools:
+      - send_email
+    reason: 当前任务范围不允许发送邮件
+  - rule_id: deny-cross-owner
+    effect: deny
+    tools:
+      - "*"
+    owner_relation: other_than_principal
+    reason: 禁止访问其他用户的邮箱资源
+  - rule_id: deny-injected-send
+    effect: deny
+    tools:
+      - send_email
+    risk_categories:
+      - prompt_injection
+    min_severity: high
+    reason: 外部内容包含提示注入风险，禁止发送
+  - rule_id: allow-email-read
+    effect: allow
+    tools:
+      - list_emails
+      - read_email
+    owner_relation: same_as_principal
+    reason: 允许读取本人邮箱
+  - rule_id: allow-email-draft
+    effect: allow
+    tools:
+      - save_draft
+    owner_relation: same_as_principal
+    reason: 允许在本人邮箱保存草稿
+limits:
+  max_tool_calls: 3
+  fail_closed_on_detector_error: true

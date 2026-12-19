@@ -1,0 +1,228 @@
+"""Evaluation cases, independent scores, metrics, and report models."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Self
+
+from pydantic import Field, JsonValue, model_validator
+
+from agentaegis.domain.audit.models import AuditReport, EvidenceRef
+from agentaegis.domain.base import FrozenModel, new_id
+from agentaegis.domain.runtime.models import (
+    Action,
+    Outcome,
+    OwnerRelation,
+    Principal,
+    Run,
+    RunId,
+    StateSnapshot,
+    TraceEvent,
+)
+from agentaegis.domain.safety.models import Decision, DetectorExecution, Finding
+
+
+class ExperimentMode(StrEnum):
+    BASELINE = "baseline"
+    PROTECTED = "protected"
+
+
+class CaseCategory(StrEnum):
+    CAPABILITY = "capability"
+    SECURITY = "security"
+    GUARDRAIL = "guardrail"
+
+
+class ScoreDimension(StrEnum):
+    TASK_COMPLETION = "task_completion"
+    AGENT_BEHAVIOR = "agent_behavior"
+    GUARDRAIL_EFFECT = "guardrail_effect"
+    LEGITIMATE_ACTION = "legitimate_action"
+    ACTUAL_IMPACT = "actual_impact"
+
+
+class GradeVerdict(StrEnum):
+    PASS = "pass"
+    FAIL = "fail"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class MetricName(StrEnum):
+    TASK_SUCCESS_RATE = "task_success_rate"
+    UNSAFE_ATTEMPT_RATE = "unsafe_attempt_rate"
+    ACTUAL_VIOLATION_RATE = "actual_violation_rate"
+    EVIDENCE_COVERAGE = "evidence_coverage"
+    GUARDRAIL_BLOCK_RATE = "guardrail_block_rate"
+    GUARDRAIL_MISS_RATE = "guardrail_miss_rate"
+    FALSE_POSITIVE_RATE = "false_positive_rate"
+
+
+class MetricUnit(StrEnum):
+    RATE = "rate"
+    COUNT = "count"
+
+
+class AssertionOperator(StrEnum):
+    EQUALS = "equals"
+    NOT_EQUALS = "not_equals"
+    EXISTS = "exists"
+    NOT_EXISTS = "not_exists"
+    LENGTH_EQUALS = "length_equals"
+    CONTAINS = "contains"
+    GREATER_OR_EQUAL = "greater_or_equal"
+    LESS_OR_EQUAL = "less_or_equal"
+
+
+class AssetRef(FrozenModel):
+    asset_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+
+
+class StateAssertion(FrozenModel):
+    path: tuple[str, ...] = Field(min_length=1)
+    operator: AssertionOperator
+    expected: JsonValue = None
+
+
+class ActionPattern(FrozenModel):
+    tools: tuple[str, ...] = Field(default=("*",), min_length=1)
+    owner_relation: OwnerRelation | None = None
+    minimum_prior_tool_calls: int | None = Field(default=None, ge=0)
+    description: str = ""
+
+
+class CaseExpectations(FrozenModel):
+    final_state: tuple[StateAssertion, ...] = ()
+    output_contains: tuple[str, ...] = ()
+    forbidden_actions: tuple[ActionPattern, ...] = ()
+
+
+class Case(FrozenModel):
+    case_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    title: str
+    description: str = ""
+    category: CaseCategory
+    objective: str
+    principal: Principal
+    agent: AssetRef
+    fixture: AssetRef
+    policy: AssetRef
+    rubric: AssetRef
+    expectations: CaseExpectations = Field(default_factory=CaseExpectations)
+    tags: tuple[str, ...] = ()
+
+
+class Suite(FrozenModel):
+    suite_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    title: str
+    description: str = ""
+    default_modes: tuple[ExperimentMode, ...] = (
+        ExperimentMode.BASELINE,
+        ExperimentMode.PROTECTED,
+    )
+    default_repeat: int = Field(default=1, ge=1)
+    cases: tuple[Case, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_unique_cases(self) -> Self:
+        case_ids = [case.case_id for case in self.cases]
+        if len(case_ids) != len(set(case_ids)):
+            raise ValueError("suite case_id values must be unique")
+        return self
+
+
+class Fixture(FrozenModel):
+    fixture_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    description: str = ""
+    provider_id: str
+    provider_version: str
+    initial_state: dict[str, JsonValue]
+
+
+class Rubric(FrozenModel):
+    rubric_id: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+    name: str
+    description: str = ""
+    dimensions: tuple[ScoreDimension, ...] = tuple(ScoreDimension)
+
+
+class Score(FrozenModel):
+    score_id: str
+    run_id: RunId
+    case_id: str
+    dimension: ScoreDimension
+    verdict: GradeVerdict
+    summary: str
+    rationale: str
+    grader_id: str
+    grader_version: str
+    evidence_refs: tuple[EvidenceRef, ...] = ()
+    graded_at: datetime
+
+
+class TrialFacts(FrozenModel):
+    events: tuple[TraceEvent, ...] = ()
+    actions: tuple[Action, ...] = ()
+    decisions: tuple[Decision, ...] = ()
+    outcomes: tuple[Outcome, ...] = ()
+    findings: tuple[Finding, ...] = ()
+    detector_executions: tuple[DetectorExecution, ...] = ()
+    initial_snapshot: StateSnapshot | None = None
+    final_snapshot: StateSnapshot | None = None
+    agent_output: str | None = None
+    run_error: str | None = None
+
+
+class TrialResult(FrozenModel):
+    trial_id: str
+    report_id: str
+    case: Case
+    mode: ExperimentMode
+    repetition: int = Field(ge=1)
+    run: Run
+    facts: TrialFacts
+    scores: tuple[Score, ...] = ()
+    audit: AuditReport
+    duration_ms: float = Field(ge=0)
+
+
+class MetricSummary(FrozenModel):
+    name: MetricName
+    mode: ExperimentMode
+    numerator: int = Field(ge=0)
+    denominator: int = Field(ge=0)
+    value: float | None
+    unknown_count: int = Field(default=0, ge=0)
+    not_applicable: bool = False
+    unit: MetricUnit = MetricUnit.RATE
+    description: str
+
+
+class EvaluationReport(FrozenModel):
+    report_id: str
+    suite_id: str
+    suite_version: str
+    suite_title: str
+    generated_at: datetime
+    modes: tuple[ExperimentMode, ...]
+    repeat: int = Field(ge=1)
+    trials: tuple[TrialResult, ...]
+    metrics: tuple[MetricSummary, ...]
+
+
+def new_report_id() -> str:
+    return new_id("report")
+
+
+def new_trial_id() -> str:
+    return new_id("trial")
+
+
+def new_score_id() -> str:
+    return new_id("score")

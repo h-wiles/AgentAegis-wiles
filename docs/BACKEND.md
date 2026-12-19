@@ -4,13 +4,24 @@
 
 后端使用 Python 3.11+，根目录的 [`agentaegis/`](../agentaegis/README.md) 是可直接安装的核心包，不再额外套一层 `src/` 或 `backend/`。项目依赖、命令行入口和开发工具统一由 [`pyproject.toml`](../pyproject.toml) 管理。
 
+## 已实现的核心路径
+
 | 位置 | 职责 |
 | --- | --- |
-| [`agentaegis/`](../agentaegis/README.md) | 领域模型、应用用例、端口、适配器和入口 |
-| [`tests/`](../tests/README.md) | Python 后端及完整业务流程测试 |
-| [`web/`](../web/README.md) | 独立的 TypeScript 前端，不属于 Python 包 |
+| [`domain/`](../agentaegis/domain/README.md) | 不可变运行事实、安全策略与审批、评测规则、证据引用 |
+| [`ports/`](../agentaegis/ports/README.md) | Agent、工具网关、沙箱、检测器、评分器和存储的协议 |
+| [`application/`](../agentaegis/application/README.md) | 防护编排、检测聚合、隔离试验、独立评分、审计与报告 |
+| [`adapters/`](../agentaegis/adapters/README.md) | 模拟邮件 Agent、内存沙箱、受控网关、YAML 资产和 JSON 报告 |
+| [`plugins/`](../agentaegis/plugins/README.md) | 提示注入检测、敏感数据检测和五维确定性评分器 |
+| [`bootstrap/`](../agentaegis/bootstrap/README.md) | 显式组合根，唯一选择具体适配器的位置 |
+| [`interfaces/`](../agentaegis/interfaces/README.md) | Typer CLI、FastAPI 健康检查和后续 SDK 入口 |
+| [`tests/`](../tests/README.md) | 领域、应用、契约、接口和端到端测试 |
 
-当前提供 FastAPI 健康检查和 CLI 启动入口。业务用例仍按模块文档规划，尚未接入真实 Agent、策略存储和评测执行器。
+## 依赖约束
+
+`tests/contracts/test_architecture.py` 会检查源码 import：领域层不能依赖应用、端口、适配器或入口；应用层不能依赖具体适配器；所有具体实现只在 `bootstrap` 中绑定。
+
+当前资产仓库、试验仓库和报告仓库均在本地进程或文件系统中运行；SQLAlchemy 与 OpenTelemetry 适配器尚未实现，不改变上层端口。
 
 ## 如何定位变更
 
