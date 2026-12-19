@@ -1,0 +1,37 @@
+# Local runtime data; keep only each directory's README.
+data/*
+!data/README.md
+results/*
+!results/README.md
+logs/*
+!logs/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+build/
+dist/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+
+# Node / frontend
+node_modules/
+web/dist/
+web/coverage/
+web/*.tsbuildinfo
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/

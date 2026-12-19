@@ -1,0 +1,132 @@
+:root {
+  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #17221d;
+  background: #f4f6f3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+a { color: inherit; }
+button, a { -webkit-tap-highlight-color: transparent; }
+
+.app-shell { min-height: 100vh; display: grid; grid-template-columns: 240px 1fr; }
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding: 32px 20px 24px;
+  color: #edf5ef;
+  background: #14251d;
+}
+.brand { display: flex; gap: 12px; align-items: center; text-decoration: none; }
+.brand-mark {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid #5d7b69;
+  border-radius: 12px;
+  color: #bce8cc;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: .08em;
+}
+.brand strong { display: block; font-size: 17px; letter-spacing: -.02em; }
+.brand small { display: block; margin-top: 4px; color: #9eb2a5; font-size: 11px; }
+.navigation { display: grid; gap: 6px; margin-top: 48px; }
+.nav-link {
+  padding: 11px 14px;
+  border-radius: 8px;
+  color: #aebfb4;
+  font-size: 14px;
+  text-decoration: none;
+  transition: background 150ms ease, color 150ms ease;
+}
+.nav-link:hover { color: #f4faf5; background: #20372b; }
+.nav-link.active { color: #e5f8eb; background: #2c4a38; }
+.nav-link:focus-visible, .brand:focus-visible { outline: 2px solid #9ed8b1; outline-offset: 3px; }
+.environment { margin: auto 12px 0; color: #758e7e; font-size: 11px; }
+
+.main-content { width: min(1180px, 100%); padding: 64px clamp(28px, 5vw, 72px); }
+.page-header { display: flex; gap: 24px; align-items: flex-start; justify-content: space-between; }
+.eyebrow { margin: 0 0 12px; color: #52735e; font-size: 11px; font-weight: 750; letter-spacing: .16em; }
+h1 { max-width: 760px; margin: 0; font-size: clamp(30px, 4vw, 46px); line-height: 1.15; letter-spacing: -.04em; }
+.page-description { max-width: 700px; margin: 18px 0 0; color: #637067; font-size: 16px; line-height: 1.75; }
+.api-status {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid #d8ded8;
+  border-radius: 999px;
+  color: #6c766e;
+  background: #fafbfa;
+  font-size: 12px;
+}
+.api-status span { width: 7px; height: 7px; border-radius: 50%; background: #a4ada6; }
+.api-status.connected { color: #28633d; border-color: #bcd9c4; background: #eff8f1; }
+.api-status.connected span { background: #3a9360; }
+
+.capability-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 48px; }
+.capability-card {
+  min-height: 220px;
+  padding: 26px;
+  border: 1px solid #dfe4df;
+  border-radius: 14px;
+  background: #fbfcfa;
+  box-shadow: 0 8px 30px rgb(24 47 33 / 3%);
+}
+.card-index { color: #72917d; font-family: ui-monospace, monospace; font-size: 12px; }
+.capability-card h2 { margin: 36px 0 12px; font-size: 18px; letter-spacing: -.02em; }
+.capability-card p { margin: 0; color: #667269; font-size: 14px; line-height: 1.75; }
+
+.notice-panel {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 40px;
+  margin-top: 24px;
+  padding: 30px;
+  border-radius: 14px;
+  color: #eaf4ed;
+  background: #1b3024;
+}
+.notice-panel .eyebrow { color: #91b29d; }
+.notice-panel h2 { margin: 0; font-size: 20px; line-height: 1.5; }
+.notice-panel > p { margin: 0; color: #b7c8bc; font-size: 14px; line-height: 1.8; }
+.inline-error { color: #9a3e35; font-size: 13px; }
+
+.empty-state {
+  margin-top: 48px;
+  padding: 72px 28px;
+  border: 1px dashed #ccd5cd;
+  border-radius: 14px;
+  text-align: center;
+  background: rgb(255 255 255 / 45%);
+}
+.empty-state-mark { color: #76917f; font-size: 32px; }
+.empty-state h2 { margin: 16px 0 10px; font-size: 20px; }
+.empty-state p { max-width: 600px; margin: 0 auto; color: #6d7870; line-height: 1.75; }
+
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 190px 1fr; }
+  .capability-grid { grid-template-columns: 1fr; }
+  .capability-card { min-height: auto; }
+  .capability-card h2 { margin-top: 20px; }
+  .notice-panel { grid-template-columns: 1fr; gap: 18px; }
+}
+
+@media (max-width: 640px) {
+  .app-shell { display: block; }
+  .sidebar { position: static; width: 100%; height: auto; padding: 18px; }
+  .navigation { display: flex; gap: 4px; margin-top: 22px; overflow-x: auto; }
+  .nav-link { flex: none; padding: 8px 11px; }
+  .environment { display: none; }
+  .main-content { padding: 36px 20px; }
+  .page-header { display: block; }
+  .api-status { width: fit-content; margin-top: 22px; }
+}
