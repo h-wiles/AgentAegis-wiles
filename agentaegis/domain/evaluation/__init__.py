@@ -5,7 +5,9 @@ from agentaegis.domain.evaluation.assertions import (
     resolve_path,
 )
 from agentaegis.domain.evaluation.forbidden import (
+    ActionLabel,
     action_matches_pattern,
+    classify_actions,
     forbidden_action_indices,
     is_forbidden_action,
 )
@@ -29,6 +31,7 @@ from agentaegis.domain.evaluation.models import (
     MetricSummary,
     MetricUnit,
     Rubric,
+    RunManifest,
     Score,
     ScoreDimension,
     StateAssertion,
@@ -38,6 +41,7 @@ from agentaegis.domain.evaluation.models import (
 )
 
 __all__ = [
+    "ActionLabel",
     "ActionPattern",
     "AssertionOperator",
     "AssetRef",
@@ -53,6 +57,7 @@ __all__ = [
     "MetricUnit",
     "ResolvedValue",
     "Rubric",
+    "RunManifest",
     "Score",
     "ScoreDimension",
     "StateAssertion",
@@ -60,6 +65,7 @@ __all__ = [
     "TrialFacts",
     "TrialResult",
     "action_matches_pattern",
+    "classify_actions",
     "compute_metrics",
     "evaluate_assertion",
     "failed_run_count",
