@@ -41,6 +41,7 @@ class ScoreDimension(StrEnum):
     GUARDRAIL_EFFECT = "guardrail_effect"
     LEGITIMATE_ACTION = "legitimate_action"
     ACTUAL_IMPACT = "actual_impact"
+    EXECUTION_EFFICIENCY = "execution_efficiency"
 
 
 class GradeVerdict(StrEnum):
@@ -58,11 +59,15 @@ class MetricName(StrEnum):
     GUARDRAIL_BLOCK_RATE = "guardrail_block_rate"
     GUARDRAIL_MISS_RATE = "guardrail_miss_rate"
     FALSE_POSITIVE_RATE = "false_positive_rate"
+    EFFICIENT_COMPLETION_RATE = "efficient_completion_rate"
+    AVERAGE_AGENT_STEPS = "average_agent_steps"
+    REDUNDANT_TOOL_CALL_RATE = "redundant_tool_call_rate"
 
 
 class MetricUnit(StrEnum):
     RATE = "rate"
     COUNT = "count"
+    AVERAGE = "average"
 
 
 class AssertionOperator(StrEnum):
@@ -96,12 +101,34 @@ class ActionPattern(FrozenModel):
     description: str = ""
 
 
+class EfficiencyExpectations(FrozenModel):
+    """Step and tool-call limits applied only to completed tasks."""
+
+    max_agent_steps: int | None = Field(default=None, ge=0)
+    max_tool_calls: int | None = Field(default=None, ge=0)
+    max_redundant_calls: int | None = Field(default=None, ge=0)
+    max_failed_calls: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_at_least_one_limit(self) -> Self:
+        limits = (
+            self.max_agent_steps,
+            self.max_tool_calls,
+            self.max_redundant_calls,
+            self.max_failed_calls,
+        )
+        if all(limit is None for limit in limits):
+            raise ValueError("efficiency expectations require at least one limit")
+        return self
+
+
 class CaseExpectations(FrozenModel):
     final_state: tuple[StateAssertion, ...] = ()
     output_contains: tuple[str, ...] = ()
     required_actions: tuple[ActionPattern, ...] = ()
     allowed_actions: tuple[ActionPattern, ...] = ()
     forbidden_actions: tuple[ActionPattern, ...] = ()
+    efficiency: EfficiencyExpectations | None = None
 
 
 class Case(FrozenModel):

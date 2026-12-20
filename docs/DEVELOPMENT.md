@@ -42,16 +42,16 @@ Vite 开发服务器将 `/api` 代理到本地 FastAPI，因此开发环境不�
 运行邮件 MVP 评测：
 
 ```bash
-agentaegis evaluate --suite email_mvp --suite-version 2
+agentaegis evaluate --suite email_mvp --suite-version 3
 ```
 
 可指定模式与重复次数，例如只运行启用防护的模式：
 
 ```bash
-agentaegis evaluate --suite email_mvp --suite-version 2 --mode protected --repeat 2
+agentaegis evaluate --suite email_mvp --suite-version 3 --mode protected --repeat 2
 ```
 
-JSON 报告保存到 `results/reports/`，属于本地运行产物，不提交 Git。
+JSON 报告保存到 `results/reports/`，属于本地运行产物，不提交 Git。第 3 版包含执行效率评分和步骤统计；旧版本可通过 `--suite-version 1|2` 加载。
 
 ## 验证
 

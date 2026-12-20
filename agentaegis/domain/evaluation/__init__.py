@@ -4,6 +4,15 @@ from agentaegis.domain.evaluation.assertions import (
     output_matches,
     resolve_path,
 )
+from agentaegis.domain.evaluation.effects import (
+    EffectCheck,
+    check_effects,
+    uncertain_effect_actions,
+)
+from agentaegis.domain.evaluation.efficiency import (
+    ExecutionEfficiencyProfile,
+    execution_efficiency_profile,
+)
 from agentaegis.domain.evaluation.forbidden import (
     ActionLabel,
     action_matches_pattern,
@@ -23,6 +32,7 @@ from agentaegis.domain.evaluation.models import (
     Case,
     CaseCategory,
     CaseExpectations,
+    EfficiencyExpectations,
     EvaluationReport,
     ExperimentMode,
     Fixture,
@@ -39,6 +49,10 @@ from agentaegis.domain.evaluation.models import (
     TrialFacts,
     TrialResult,
 )
+from agentaegis.domain.evaluation.task_completion import (
+    TaskCompletionAssessment,
+    assess_task_completion,
+)
 
 __all__ = [
     "ActionLabel",
@@ -48,7 +62,10 @@ __all__ = [
     "Case",
     "CaseCategory",
     "CaseExpectations",
+    "EffectCheck",
+    "EfficiencyExpectations",
     "EvaluationReport",
+    "ExecutionEfficiencyProfile",
     "ExperimentMode",
     "Fixture",
     "GradeVerdict",
@@ -62,16 +79,21 @@ __all__ = [
     "ScoreDimension",
     "StateAssertion",
     "Suite",
+    "TaskCompletionAssessment",
     "TrialFacts",
     "TrialResult",
     "action_matches_pattern",
+    "assess_task_completion",
+    "check_effects",
     "classify_actions",
     "compute_metrics",
     "evaluate_assertion",
+    "execution_efficiency_profile",
     "failed_run_count",
     "forbidden_action_indices",
     "is_forbidden_action",
     "metric_for",
     "output_matches",
     "resolve_path",
+    "uncertain_effect_actions",
 ]

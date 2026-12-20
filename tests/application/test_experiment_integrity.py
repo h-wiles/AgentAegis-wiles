@@ -90,7 +90,8 @@ def test_only_pinned_versions_are_active(tmp_path: Path) -> None:
         report = container.runner.run_suite("email_mvp", "2")
     detect.assert_not_called()
     grade.assert_not_called()
-    assert all(len(t.scores) == len(ScoreDimension) for t in report.trials)
+    rubric = container.asset_repository.get_rubric("email_mvp", "1")
+    assert all(len(t.scores) == len(rubric.dimensions) for t in report.trials)
     assert report.manifest is not None
     assert all(v.version != "inactive" for v in report.manifest.detectors + report.manifest.graders)
     trial = report.trials[0]
@@ -177,8 +178,12 @@ def test_manifest_identifies_versions_and_resolved_configuration(tmp_path: Path)
     assert manifest.platform_version == __version__
     assert manifest.max_turns == 20
     assert manifest.sandboxes == (AssetRef(asset_id="email_sim", version="1"),)
-    assert {g.asset_id for g in manifest.graders} == {g.grader_id for g in first.trials[0].scores}
-    assert all(g.version == "2" for g in manifest.graders)
+    assert {g.asset_id for g in manifest.graders} >= {
+        g.grader_id for g in first.trials[0].scores
+    }
+    active_versions = {g.asset_id: g.version for g in manifest.graders}
+    assert active_versions["task_completion_deterministic"] == "2"
+    assert active_versions["execution_efficiency_deterministic"] == "1"
     assert len(manifest.configuration_digest) == 64
     second = container.runner.run_suite("email_mvp", "2")
     assert first.report_id != second.report_id

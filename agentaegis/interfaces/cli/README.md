@@ -8,7 +8,7 @@ CLI 使用 Typer，仅负责解析参数、调用应用用例和展示结果，�
 
 - `agentaegis --version` 查看版本。
 - `agentaegis serve [--host HOST] [--port PORT] [--reload]` 启动 FastAPI。
-- `agentaegis evaluate --suite email_mvp --suite-version 2` 运行隔离评测并保存 JSON 报告，可重复 `--mode baseline|protected` 和 `--repeat N`。
+- `agentaegis evaluate --suite email_mvp --suite-version 3` 运行隔离评测并保存 JSON 报告，可重复 `--mode baseline|protected` 和 `--repeat N`。第 3 版包含执行效率限制和高效完成率、平均 Agent 步数、重复调用率统计；v1/v2 资产仍可显式加载。
 
 命令返回码用于区分成功与资产、插件或配置错误；评测报告位于 `results/reports/<report_id>.json`。
 

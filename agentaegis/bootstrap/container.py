@@ -75,6 +75,7 @@ def build_container(
             grader_registry.get("guardrail_effect_deterministic", "2"),
             grader_registry.get("legitimate_action_deterministic", "2"),
             grader_registry.get("actual_impact_deterministic", "2"),
+            grader_registry.get("execution_efficiency_deterministic", "1"),
         )
     )
     trial_repository = InMemoryTrialRepository()

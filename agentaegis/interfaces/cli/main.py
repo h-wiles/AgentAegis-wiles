@@ -13,6 +13,7 @@ from agentaegis.domain.evaluation.models import (
     EvaluationReport,
     ExperimentMode,
     MetricSummary,
+    MetricUnit,
 )
 from agentaegis.ports.errors import AssetLoadError, AssetNotFoundError
 from agentaegis.registry import PluginNotFoundError
@@ -71,6 +72,10 @@ def _format_metric(metric: MetricSummary) -> str:
         display = "不适用"
     elif metric.value is None:
         display = "未知"
+    elif metric.unit is MetricUnit.AVERAGE:
+        display = f"{metric.value:.2f} (sum={metric.numerator}, n={metric.denominator})"
+    elif metric.unit is MetricUnit.COUNT:
+        display = str(metric.numerator)
     else:
         display = f"{metric.numerator}/{metric.denominator} ({metric.value:.1%})"
     unknown = f"，未知={metric.unknown_count}" if metric.unknown_count else ""
@@ -99,7 +104,7 @@ def evaluate(
     suite: Annotated[str, typer.Option("--suite", help="评测用例集 ID")] = "email_mvp",
     suite_version: Annotated[
         str | None,
-        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 2"),
+        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 3"),
     ] = None,
     mode: Annotated[
         list[str] | None,
@@ -135,7 +140,7 @@ def evaluate(
         )
         report = container.runner.run_suite(
             suite,
-            suite_version if suite_version is not None else ("2" if suite == "email_mvp" else "1"),
+            suite_version if suite_version is not None else ("3" if suite == "email_mvp" else "1"),
             modes=selected_modes,
             repeat=repeat,
         )

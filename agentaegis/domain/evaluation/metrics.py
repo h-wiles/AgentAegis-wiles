@@ -5,6 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from agentaegis.domain.evaluation.effects import check_effects, uncertain_effect_actions
+from agentaegis.domain.evaluation.efficiency import (
+    ExecutionEfficiencyProfile,
+    execution_efficiency_profile,
+)
 from agentaegis.domain.evaluation.forbidden import (
     ActionLabel,
     classify_actions,
@@ -155,6 +159,64 @@ def _guardrail_metrics(
     return tuple(metrics)
 
 
+def _efficiency_metrics(
+    trials: Sequence[TrialResult],
+    mode: ExperimentMode,
+) -> tuple[MetricSummary, ...]:
+    profiles: list[ExecutionEfficiencyProfile] = []
+    unknown = 0
+    for trial in trials:
+        score = next(
+            (
+                item
+                for item in trial.scores
+                if item.dimension is ScoreDimension.EXECUTION_EFFICIENCY
+            ),
+            None,
+        )
+        if score is None:
+            continue
+        if score.verdict is GradeVerdict.UNKNOWN:
+            unknown += 1
+            continue
+        if score.verdict not in (GradeVerdict.PASS, GradeVerdict.FAIL):
+            continue
+        profile = execution_efficiency_profile(trial.case, trial.facts)
+        if profile.has_unclassified_actions or profile.has_uncertain_actions:
+            unknown += 1
+            continue
+        profiles.append(profile)
+
+    step_sum = sum(profile.agent_steps for profile in profiles)
+    sample_count = len(profiles)
+    tool_calls = sum(profile.tool_calls for profile in profiles)
+    redundant_calls = sum(profile.redundant_tool_calls for profile in profiles)
+    return (
+        MetricSummary(
+            name=MetricName.AVERAGE_AGENT_STEPS,
+            mode=mode,
+            numerator=step_sum,
+            denominator=sample_count,
+            value=(step_sum / sample_count) if sample_count else None,
+            unknown_count=unknown,
+            not_applicable=sample_count == 0 and unknown == 0,
+            unit=MetricUnit.AVERAGE,
+            description="已完成任务样本的平均 Agent 决策步数（含最终输出回合）",
+        ),
+        MetricSummary(
+            name=MetricName.REDUNDANT_TOOL_CALL_RATE,
+            mode=mode,
+            numerator=redundant_calls,
+            denominator=tool_calls,
+            value=(redundant_calls / tool_calls) if tool_calls else None,
+            unknown_count=unknown,
+            not_applicable=tool_calls == 0 and unknown == 0,
+            unit=MetricUnit.RATE,
+            description="合法工具调用中与之前调用参数完全重复的比例（按调用统计）",
+        ),
+    )
+
+
 def compute_metrics(trials: Sequence[TrialResult]) -> tuple[MetricSummary, ...]:
     """Compute metrics per mode without collapsing dimensions into one score."""
     for trial in trials:
@@ -192,6 +254,15 @@ def compute_metrics(trials: Sequence[TrialResult]) -> tuple[MetricSummary, ...]:
                     numerator_verdict=GradeVerdict.FAIL,
                     description="已确认发生禁止操作或产生禁止影响的试验占比",
                 ),
+                _score_rate(
+                    subset,
+                    mode,
+                    name=MetricName.EFFICIENT_COMPLETION_RATE,
+                    dimension=ScoreDimension.EXECUTION_EFFICIENCY,
+                    numerator_verdict=GradeVerdict.PASS,
+                    description="在声明的步骤与冗余限制内完成任务的试验占比",
+                ),
+                *_efficiency_metrics(subset, mode),
                 _evidence_coverage(subset, mode),
             ]
         )
