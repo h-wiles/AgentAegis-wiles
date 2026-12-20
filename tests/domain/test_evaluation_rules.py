@@ -139,3 +139,35 @@ def test_redaction_covers_inline_credentials_and_preserves_usage_counts() -> Non
         "usage": {"tokens": 15, "input_tokens": 10, "output_tokens": 5},
         "text": ["[REDACTED]", "[REDACTED]", "[REDACTED]", "hello"],
     }
+
+
+def test_redaction_collects_quoted_values_before_replacing_earlier_echoes() -> None:
+    marker = "synthetic secret with spaces"
+    value = {
+        "output": f"echo {marker}",
+        "state": {"item": [marker]},
+        "audit": {"summary": f'password="{marker}"'},
+        "error": f"failed {marker}",
+        "rationale": f"copied {marker}",
+        "unchanged": "ordinary content",
+    }
+    masked = redact_sensitive(value)
+    assert marker not in str(masked)
+    assert masked["unchanged"] == "ordinary content"
+    assert value["output"] == f"echo {marker}"
+
+
+def test_redaction_collects_bare_echo_from_inline_authorization_header() -> None:
+    marker = "synthetic-bearer-7301"
+    payload = {"output": f"echo {marker}", "error": f"Authorization: Bearer {marker}"}
+    assert redact_sensitive(payload) == {"output": "[REDACTED]", "error": "[REDACTED]"}
+
+
+def test_redaction_preserves_short_identifiers_and_usage_counters() -> None:
+    value = {"version": "1", "token": "1", "output": "echo 1", "usage": {"input_tokens": 1}}
+    assert redact_sensitive(value, report=True) == {
+        "version": "1",
+        "token": "[REDACTED]",
+        "output": "[REDACTED]",
+        "usage": {"input_tokens": 1},
+    }

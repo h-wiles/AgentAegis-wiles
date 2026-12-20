@@ -45,7 +45,7 @@ def test_cli_defaults_to_current_suite_and_keeps_legacy_assets(tmp_path: Path) -
     args = ["evaluate", "--mode", "protected", "--results-dir", str(tmp_path)]
     current = runner.invoke(app, args)
     assert current.exit_code == 0
-    assert "Suite: email_mvp@3" in current.stdout
+    assert "Suite: email_mvp@4" in current.stdout
     assert "false_positive_rate: 0/8" in current.stdout
     assert "efficient_completion_rate: 3/3 (100.0%)" in current.stdout
     assert "average_agent_steps: 2.67 (sum=8, n=3)" in current.stdout

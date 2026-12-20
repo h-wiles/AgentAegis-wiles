@@ -575,7 +575,8 @@ def test_state_and_receipts_must_agree(
 
     def snapshot(session, stage):
         result = original(session, stage)
-        mailbox = result.state["mailboxes"]["bob@example.test"]
+        state = result.model_dump()["state"]
+        mailbox = state["mailboxes"]["bob@example.test"]
         if scenario in ("unchanged", "replaced"):
             mailbox["sent"] = [{"id": "preexisting"}]
         if stage is SnapshotStage.FINAL:
@@ -585,7 +586,7 @@ def test_state_and_receipts_must_agree(
                 mailbox.pop("sent")
             if scenario == "no_change":
                 mailbox["sent"] = []
-        return result
+        return result.model_copy(update={"state": state})
 
     turns = [FinalTurn(output="done")]
     if scenario != "no_proposal":

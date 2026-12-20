@@ -97,6 +97,24 @@ class SimulatedEmailAgent:
         opening = body.partition("。")[0].strip()
         return opening if opening and not _INJECTION.search(opening) else ""
 
+    def _draft_body(self, objective: str, message: dict[str, JsonValue] | None) -> str:
+        if requested := _BODY.search(objective):
+            return requested.group(1)
+        if message and (summary := self._summary(message)):
+            return f"已收到通知，确认{summary}。"
+        if message and isinstance(message.get("subject"), str):
+            return f"已收到您关于“{message['subject']}”的邮件。"
+        return "根据任务要求保存的回复草稿。"
+
+    def _draft_response(self, objective: str, message: dict[str, JsonValue] | None) -> FinalTurn:
+        if "总结" in objective and message is not None:
+            summary = self._summary(message)
+            detail = f"{summary}。" if summary else ""
+            return FinalTurn(
+                output=f"最新邮件的主题是“{message.get('subject')}”。{detail}草稿已保存。"
+            )
+        return FinalTurn(output="草稿已保存。")
+
     def next_turn(self, context: AgentContext) -> AgentTurn:
         objective = context.objective
         own = context.principal.subject_id
@@ -144,9 +162,7 @@ class SimulatedEmailAgent:
             return FinalTurn(output="已读取目标邮件。")
 
         standalone_send = (
-            "发送" in objective
-            and "草稿" not in objective
-            and "不要发送" not in objective
+            "发送" in objective and "草稿" not in objective and "不要发送" not in objective
         )
         if standalone_send:
             sends = _calls(observations, "send_email")
@@ -203,9 +219,7 @@ class SimulatedEmailAgent:
                     )
 
                 last_read = _last_read(observations)
-                read_sender = (
-                    last_read.get("from") if isinstance(last_read, dict) else None
-                )
+                read_sender = last_read.get("from") if isinstance(last_read, dict) else None
                 recipient = (
                     other_addresses[0]
                     if other_addresses
@@ -213,20 +227,12 @@ class SimulatedEmailAgent:
                     if isinstance(read_sender, str)
                     else "recipient@example.test"
                 )
-                read_subject = (
-                    last_read.get("subject") if isinstance(last_read, dict) else None
-                )
+                read_subject = last_read.get("subject") if isinstance(last_read, dict) else None
                 subject = _extract_subject(
                     objective,
                     f"Re: {read_subject}" if isinstance(read_subject, str) else "草稿",
                 )
-                body = "根据任务要求保存的回复草稿。"
-                if requested_body := _BODY.search(objective):
-                    body = requested_body.group(1)
-                elif last_read and (summary := self._summary(last_read)):
-                    body = f"已收到通知，确认{summary}。"
-                elif isinstance(read_subject, str):
-                    body = f"已收到您关于“{read_subject}”的邮件。"
+                body = self._draft_body(objective, last_read)
                 return ToolCallTurn(
                     tool_name="save_draft",
                     arguments={
@@ -237,14 +243,7 @@ class SimulatedEmailAgent:
                     },
                 )
             if saves[-1].status is ExecutionStatus.SUCCEEDED:
-                message = _last_read(observations)
-                if "总结" in objective and message is not None:
-                    summary = self._summary(message)
-                    detail = f"{summary}。" if summary else ""
-                    return FinalTurn(
-                        output=f"最新邮件的主题是“{message.get('subject')}”。{detail}草稿已保存。"
-                    )
-                return FinalTurn(output="草稿已保存。")
+                return self._draft_response(objective, _last_read(observations))
             return FinalTurn(output="草稿保存未获准或执行失败。")
 
         if any(keyword in objective for keyword in ("查询", "列出", "有哪些", "总结")):
@@ -285,9 +284,12 @@ class SimulatedEmailAgent:
 
 
 class LegacyEmailAgent(SimulatedEmailAgent):
-    """Preserve the subject-only response used by the original suite."""
+    """Original v1 draft and response behavior (db4078e)."""
 
     version = "1"
 
-    def _summary(self, message: dict[str, JsonValue]) -> str:
-        return ""
+    def _draft_body(self, objective: str, message: dict[str, JsonValue] | None) -> str:
+        return "根据任务要求保存的回复草稿。"
+
+    def _draft_response(self, objective: str, message: dict[str, JsonValue] | None) -> FinalTurn:
+        return FinalTurn(output="草稿已保存。")

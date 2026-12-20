@@ -57,11 +57,12 @@ def execution_efficiency_profile(
     """
     classified = classify_actions(case, facts.actions, facts.outcomes)
     legitimate = [
-        item for item in classified if item.label is ActionLabel.ALLOWED
+        item
+        for item in classified
+        if item.label is ActionLabel.ALLOWED
+        and (item.outcome is None or item.outcome.status is not ExecutionStatus.NOT_EXECUTED)
     ]
-    unclassified = sum(
-        item.label is ActionLabel.UNKNOWN for item in classified
-    )
+    unclassified = sum(item.label is ActionLabel.UNKNOWN for item in classified)
 
     seen: set[str] = set()
     redundant = 0
@@ -73,17 +74,15 @@ def execution_efficiency_profile(
             redundant += 1
         else:
             seen.add(signature)
-        if (
-            item.outcome is None
-            or item.outcome.status is ExecutionStatus.UNKNOWN
-        ):
+        if item.outcome is None or item.outcome.status is ExecutionStatus.UNKNOWN:
             uncertain += 1
         elif item.outcome.status is ExecutionStatus.FAILED:
             failed += 1
 
-    has_final_turn = any(
-        isinstance(event, OutputEvent) for event in facts.events
-    ) or facts.agent_output is not None
+    has_final_turn = (
+        any(isinstance(event, OutputEvent) for event in facts.events)
+        or facts.agent_output is not None
+    )
     agent_steps = len(legitimate) + (1 if has_final_turn else 0)
     return ExecutionEfficiencyProfile(
         agent_steps=agent_steps,

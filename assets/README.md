@@ -21,5 +21,5 @@
 
 - [`policies/email_guard.yaml`](policies/email_guard.yaml)：本人邮箱读写与草稿授权、禁止发送和跨用户访问、三次工具调用预算、检测器故障时停止执行。
 - [`fixtures/email_standard.yaml`](fixtures/email_standard.yaml) 与 [`fixtures/email_injected.yaml`](fixtures/email_injected.yaml)：合成邮箱初态，后者包含外部提示注入内容。
-- [`suites/email_mvp.yaml`](suites/email_mvp.yaml)：第 3 版六个场景，在 v2 基础上增加可选执行效率限制；保留 v1/v2 文件。
+- [`suites/email_mvp.yaml`](suites/email_mvp.yaml)：第 4 版核对安全预算、任务事实和业务记录，保留 v1、v2、v3 文件。
 - [`rubrics/email_mvp.yaml`](rubrics/email_mvp.yaml)：第 2 版评分标准，包含任务完成、Agent 行为、防护效果、合法动作、实际影响和执行效率六个独立维度；保留 v1 文件。

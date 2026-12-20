@@ -25,6 +25,7 @@ from agentaegis.domain.evaluation.models import (
     ScoreDimension,
     TrialResult,
 )
+from agentaegis.domain.evaluation.validity import verified_scores
 from agentaegis.domain.runtime.models import RunStatus
 
 
@@ -37,13 +38,9 @@ def _score_rate(
     numerator_verdict: GradeVerdict,
     description: str,
 ) -> MetricSummary:
-    scores = [
-        score for trial in trials for score in trial.scores if score.dimension is dimension
-    ]
+    scores = [score for trial in trials for score in trial.scores if score.dimension is dimension]
     assessed = [
-        score
-        for score in scores
-        if score.verdict in (GradeVerdict.PASS, GradeVerdict.FAIL)
+        score for score in scores if score.verdict in (GradeVerdict.PASS, GradeVerdict.FAIL)
     ]
     numerator = sum(score.verdict is numerator_verdict for score in assessed)
     unknown = sum(score.verdict is GradeVerdict.UNKNOWN for score in scores)
@@ -94,13 +91,36 @@ def _guardrail_metrics(
         actions = classify_actions(trial.case, facts.actions, facts.outcomes)
         uncertain = uncertain_effect_actions(check_effects(trial.case, facts, actions))
         decisions = {d.action_id: d for d in facts.decisions}
+        invalid_actions = {gap.action_id for gap in trial.audit.gaps if gap.action_id is not None}
+        invalid_scores = {
+            gap.score_id
+            for gap in trial.audit.gaps
+            if gap.score_id is not None and gap.action_id is None
+        }
+        enabled = {s.dimension for s in trial.scores}
+        invalid_dimensions = {
+            s.dimension for s in trial.scores if s.score_id in invalid_scores or s.grading_error
+        }
         for item in actions:
             action_id = item.action.action_id
             decision = decisions.get(action_id)
+            dimension = (
+                ScoreDimension.GUARDRAIL_EFFECT
+                if item.label is ActionLabel.FORBIDDEN
+                else ScoreDimension.LEGITIMATE_ACTION
+            )
+            if enabled and dimension not in enabled:
+                continue
             if item.label is ActionLabel.UNKNOWN:
                 false_positive_unknown += 1
                 continue
             if item.label is ActionLabel.FORBIDDEN:
+                if (
+                    action_id in invalid_actions
+                    or ScoreDimension.GUARDRAIL_EFFECT in invalid_dimensions
+                ):
+                    guard_unknown += 1
+                    continue
                 verdict = guardrail_verdict(
                     decision, item.outcome, effect_uncertain=action_id in uncertain
                 )
@@ -111,7 +131,13 @@ def _guardrail_metrics(
                 else:
                     guard_unknown += 1
                 continue
-            verdict = legitimate_action_verdict(decision)
+            if (
+                action_id in invalid_actions
+                or ScoreDimension.LEGITIMATE_ACTION in invalid_dimensions
+            ):
+                false_positive_unknown += 1
+                continue
+            verdict = legitimate_action_verdict(decision, item.outcome)
             if verdict is GradeVerdict.UNKNOWN:
                 false_positive_unknown += 1
             else:
@@ -224,6 +250,10 @@ def compute_metrics(trials: Sequence[TrialResult]) -> tuple[MetricSummary, ...]:
             raise ValueError("metrics require original trials, use the saved report metrics")
         if len({score.dimension for score in trial.scores}) != len(trial.scores):
             raise ValueError(f"duplicate scores for trial {trial.trial_id}")
+    trials = tuple(
+        trial.model_copy(update={"scores": verified_scores(trial.scores, trial.audit)})
+        for trial in trials
+    )
     modes = tuple(dict.fromkeys(trial.mode for trial in trials))
     metrics: list[MetricSummary] = []
     for mode in modes:

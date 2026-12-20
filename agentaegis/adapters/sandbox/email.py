@@ -99,7 +99,7 @@ def _optional_str(parameters: dict[str, JsonValue], key: str) -> str:
 
 class EmailToolCatalog:
     def list_tools(self) -> tuple[ToolDescriptor, ...]:
-        return _TOOLS
+        return tuple(tool.model_copy(deep=True) for tool in _TOOLS)
 
     def resolve(
         self,
@@ -121,12 +121,20 @@ class EmailToolCatalog:
         )
 
 
+def _working_copy(value: JsonValue) -> JsonValue:
+    if isinstance(value, dict):
+        return {key: _working_copy(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_working_copy(item) for item in value]
+    return value
+
+
 class EmailSandboxSession:
     def __init__(self, run_id: RunId, initial_state: dict[str, JsonValue]) -> None:
         if not isinstance(initial_state.get("mailboxes"), dict):
             raise SandboxError("email fixture must contain a mailboxes mapping")
         self._run_id = run_id
-        self._state: dict[str, JsonValue] = copy.deepcopy(initial_state)
+        self._state = {key: _working_copy(value) for key, value in initial_state.items()}
         self._sandbox_id = f"email_sim_{run_id}"
         self._catalog = EmailToolCatalog()
         self._draft_counter = 0
@@ -304,7 +312,6 @@ class EmailSandboxProvider:
     ) -> EmailSandboxSession:
         if fixture_provider_id != self.provider_id:
             raise SandboxError(
-                f"provider {self.provider_id} cannot open fixture provider "
-                f"{fixture_provider_id}"
+                f"provider {self.provider_id} cannot open fixture provider {fixture_provider_id}"
             )
         return EmailSandboxSession(run_id, initial_state)

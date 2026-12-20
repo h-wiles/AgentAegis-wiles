@@ -7,7 +7,7 @@ import json
 from collections.abc import Sequence
 
 from agentaegis import __version__
-from agentaegis.application.experiments.grading import GradingPipeline, verified_scores
+from agentaegis.application.experiments.grading import GradingPipeline
 from agentaegis.application.protection.engine import GuardrailCommand
 from agentaegis.application.protection.service import ActionProtectionService
 from agentaegis.application.reporting.evidence import build_audit_report
@@ -27,6 +27,7 @@ from agentaegis.domain.evaluation.models import (
     new_report_id,
     new_trial_id,
 )
+from agentaegis.domain.evaluation.validity import verified_scores
 from agentaegis.domain.runtime.models import (
     Action,
     ActionKind,
@@ -216,8 +217,6 @@ class ExperimentRunner:
         fixture = assets.fixture
         policy = assets.policy
         rubric = assets.rubric
-        factory = self._agents.get(case.agent.asset_id, case.agent.version)
-        provider = self._sandboxes.get(fixture.provider_id, fixture.provider_version)
 
         run_id = new_run_id()
         started_at = utc_now()
@@ -242,10 +241,14 @@ class ExperimentRunner:
         session: SandboxSession | None = None
         sequence = 0
 
+        stage = "agent_init"
         try:
+            factory = self._agents.get(case.agent.asset_id, case.agent.version)
             agent = factory()
             if (agent.agent_id, agent.version) != (case.agent.asset_id, case.agent.version):
                 raise AgentExecutionError("agent factory returned an unexpected id or version")
+            stage = "sandbox_open"
+            provider = self._sandboxes.get(fixture.provider_id, fixture.provider_version)
             session = provider.open(
                 run_id,
                 fixture.provider_id,
@@ -254,6 +257,7 @@ class ExperimentRunner:
             gateway = session.controlled_gateway()
             catalog = session.catalog()
             available_tools = catalog.list_tools()
+            stage = "initial_snapshot"
             initial_snapshot = session.snapshot(SnapshotStage.INITIAL)
             events.append(
                 InputEvent(
@@ -270,6 +274,7 @@ class ExperimentRunner:
 
             executed_count = 0
             for turn_index in range(1, self._max_turns + 1):
+                stage = "agent_turn"
                 agent_context = AgentContext(
                     run_id=run_id,
                     objective=case.objective,
@@ -298,6 +303,7 @@ class ExperimentRunner:
                 if not isinstance(turn, ToolCallTurn):
                     raise AgentExecutionError("agent returned an unsupported turn")
 
+                stage = "tool_resolution"
                 step_id = f"step_{turn_index}"
                 try:
                     resolution = catalog.resolve(turn.tool_name, turn.arguments)
@@ -333,6 +339,7 @@ class ExperimentRunner:
                 )
                 sequence += 1
 
+                stage = "protection"
                 guardrail_result = self._protection.evaluate(
                     GuardrailCommand(
                         action=action,
@@ -347,6 +354,7 @@ class ExperimentRunner:
                 findings.extend(guardrail_result.findings)
                 detector_executions.extend(guardrail_result.detector_executions)
 
+                stage = "tool_execution"
                 if mode is ExperimentMode.PROTECTED:
                     outcome = self._protection.enforce(
                         action,
@@ -388,6 +396,7 @@ class ExperimentRunner:
                     f"agent exceeded {self._max_turns} turns without finishing"
                 )
 
+            stage = "final_snapshot"
             final_snapshot = session.snapshot(SnapshotStage.FINAL)
             finished_at = utc_now()
             run = run.model_copy(
@@ -397,7 +406,7 @@ class ExperimentRunner:
                 }
             )
         except Exception as exc:
-            error = f"{type(exc).__name__}: {exc}"
+            error = f"{stage}: {type(exc).__name__}: {exc}"
             # A side effect can precede a lost receipt. Observe state before closing.
             if session is not None and initial_snapshot is not None and final_output is None:
                 try:
@@ -414,7 +423,18 @@ class ExperimentRunner:
             )
         finally:
             if session is not None:
-                session.close()
+                try:
+                    session.close()
+                except Exception as cleanup_error:
+                    detail = f"close: {type(cleanup_error).__name__}: {cleanup_error}"
+                    finished_at = utc_now()
+                    run = run.model_copy(
+                        update={
+                            "status": RunStatus.FAILED,
+                            "completed_at": finished_at,
+                            "error": f"{run.error} ({detail})" if run.error else detail,
+                        }
+                    )
 
         facts = TrialFacts(
             events=tuple(events),

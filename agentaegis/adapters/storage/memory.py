@@ -11,9 +11,11 @@ class InMemoryTrialRepository:
         self._trials: dict[str, TrialResult] = {}
 
     def save_trial(self, trial: TrialResult) -> None:
-        self._trials[trial.trial_id] = trial_view(trial)
+        self._trials[trial.trial_id] = trial_view(trial).model_copy(deep=True)
 
     def get_trials(self, report_id: str) -> tuple[TrialResult, ...]:
         return tuple(
-            trial for trial in self._trials.values() if trial.report_id == report_id
+            trial.model_copy(deep=True)
+            for trial in self._trials.values()
+            if trial.report_id == report_id
         )

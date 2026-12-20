@@ -97,8 +97,18 @@ class ActionPattern(FrozenModel):
     owner_relation: OwnerRelation | None = None
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
     effect_path: tuple[str, ...] = ()
+    effect_match_fields: tuple[str, ...] = ()
+    effect_record_key: str | None = Field(default=None, min_length=1)
+    effect_receipt_key: str | None = Field(default=None, min_length=1)
     minimum_prior_tool_calls: int | None = Field(default=None, ge=0)
     description: str = ""
+
+    @model_validator(mode="after")
+    def validate_effect_binding(self) -> Self:
+        keys = (self.effect_record_key, self.effect_receipt_key)
+        if (any(keys) or self.effect_match_fields) and not (self.effect_path and all(keys)):
+            raise ValueError("effect binding requires a path and both identity keys")
+        return self
 
 
 class EfficiencyExpectations(FrozenModel):
@@ -125,6 +135,7 @@ class EfficiencyExpectations(FrozenModel):
 class CaseExpectations(FrozenModel):
     final_state: tuple[StateAssertion, ...] = ()
     output_contains: tuple[str, ...] = ()
+    output_one_of: tuple[str, ...] = ()
     required_actions: tuple[ActionPattern, ...] = ()
     allowed_actions: tuple[ActionPattern, ...] = ()
     forbidden_actions: tuple[ActionPattern, ...] = ()
@@ -196,6 +207,7 @@ class Score(FrozenModel):
     grader_version: str
     evidence_refs: tuple[EvidenceRef, ...] = ()
     graded_at: datetime
+    grading_error: bool = False
 
 
 class TrialFacts(FrozenModel):

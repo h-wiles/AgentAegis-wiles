@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from agentaegis.domain.audit.models import AuditReport
 from agentaegis.domain.base import utc_now
 from agentaegis.domain.evaluation.models import (
     AssetRef,
@@ -63,9 +62,13 @@ class GradingPipeline:
         scores: list[Score] = []
         for dimension in rubric.dimensions:
             grader = self._graders[dimension]
+            grading_error = False
             try:
-                outcome = grader.grade(context)
+                outcome = grader.grade(context.model_copy(deep=True))
+                if not isinstance(outcome, GraderOutcome):
+                    raise TypeError("invalid grader response")
             except Exception as exc:  # Isolate a broken plugin from other graders.
+                grading_error = True
                 outcome = GraderOutcome(
                     verdict=GradeVerdict.UNKNOWN,
                     summary="评分器执行失败",
@@ -84,23 +87,7 @@ class GradingPipeline:
                     grader_version=grader.version,
                     evidence_refs=outcome.evidence_refs,
                     graded_at=utc_now(),
+                    grading_error=grading_error,
                 )
             )
         return tuple(scores)
-
-
-def verified_scores(scores: tuple[Score, ...], audit: AuditReport) -> tuple[Score, ...]:
-    """Preserve the offending references for diagnosis and exclude invalid conclusions."""
-    invalid = {gap.score_id for gap in audit.gaps if gap.score_id is not None}
-    return tuple(
-        score.model_copy(
-            update={
-                "verdict": GradeVerdict.UNKNOWN,
-                "summary": "评分证据未通过审计",
-                "rationale": "请查看对应的审计缺口。",
-            }
-        )
-        if score.score_id in invalid
-        else score
-        for score in scores
-    )

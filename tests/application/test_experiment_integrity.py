@@ -178,12 +178,10 @@ def test_manifest_identifies_versions_and_resolved_configuration(tmp_path: Path)
     assert manifest.platform_version == __version__
     assert manifest.max_turns == 20
     assert manifest.sandboxes == (AssetRef(asset_id="email_sim", version="1"),)
-    assert {g.asset_id for g in manifest.graders} >= {
-        g.grader_id for g in first.trials[0].scores
-    }
+    assert {g.asset_id for g in manifest.graders} >= {g.grader_id for g in first.trials[0].scores}
     active_versions = {g.asset_id: g.version for g in manifest.graders}
-    assert active_versions["task_completion_deterministic"] == "2"
-    assert active_versions["execution_efficiency_deterministic"] == "1"
+    assert active_versions["task_completion_deterministic"] == "3"
+    assert active_versions["execution_efficiency_deterministic"] == "2"
     assert len(manifest.configuration_digest) == 64
     second = container.runner.run_suite("email_mvp", "2")
     assert first.report_id != second.report_id

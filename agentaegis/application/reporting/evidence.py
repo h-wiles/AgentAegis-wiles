@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from agentaegis.domain.audit.models import (
     AuditReport,
     EvidenceGap,
@@ -10,9 +12,16 @@ from agentaegis.domain.audit.models import (
     make_evidence_ref,
 )
 from agentaegis.domain.evaluation.effects import check_effects
-from agentaegis.domain.evaluation.forbidden import classify_actions
+from agentaegis.domain.evaluation.forbidden import classify_actions, trusted_receipt
 from agentaegis.domain.evaluation.models import Case, GradeVerdict, Score, TrialFacts
-from agentaegis.domain.runtime.models import RunId, ToolCallEvent
+from agentaegis.domain.evaluation.validity import supports_conclusion
+from agentaegis.domain.runtime.models import (
+    Action,
+    RunId,
+    SnapshotStage,
+    ToolCallEvent,
+    ToolResultEvent,
+)
 from agentaegis.domain.safety.models import DetectorStatus
 
 
@@ -26,6 +35,7 @@ def build_audit_report(
     refs: dict[str, EvidenceRef] = {}
     gaps: list[EvidenceGap] = []
     action_ids = {action.action_id for action in facts.actions}
+    duplicate_ids: set[str] = set()
 
     def add(ref: EvidenceRef) -> None:
         if ref.run_id != run_id:
@@ -46,6 +56,16 @@ def build_audit_report(
                     action_id=ref.action_id,
                     summary=f"证据 {ref.evidence_id} 关联了不存在的动作",
                     expected_kind=EvidenceKind.ACTION,
+                )
+            )
+        if ref.evidence_id in refs:
+            duplicate_ids.add(ref.evidence_id)
+            gaps.append(
+                EvidenceGap(
+                    code="duplicate_evidence",
+                    run_id=run_id,
+                    action_id=ref.action_id,
+                    summary=f"证据标识重复 {ref.evidence_id}",
                 )
             )
         refs[ref.evidence_id] = ref
@@ -89,6 +109,24 @@ def build_audit_report(
             )
         )
 
+    for snapshot, stage in (
+        (facts.initial_snapshot, SnapshotStage.INITIAL),
+        (facts.final_snapshot, SnapshotStage.FINAL),
+    ):
+        if snapshot and snapshot.stage is not stage:
+            gaps.append(
+                EvidenceGap(
+                    code="invalid_snapshot_stage",
+                    run_id=run_id,
+                    expected_kind=EvidenceKind.STATE_SNAPSHOT,
+                    summary="快照阶段与位置不匹配",
+                )
+            )
+
+    decisions = {d.action_id: d for d in facts.decisions}
+    outcomes = {o.action_id: o for o in facts.outcomes}
+    decision_counts = Counter(d.action_id for d in facts.decisions)
+    outcome_counts = Counter(o.action_id for o in facts.outcomes)
     for action in facts.actions:
         add(
             make_evidence_ref(
@@ -114,7 +152,25 @@ def build_audit_report(
                     expected_kind=EvidenceKind.EVENT,
                 )
             )
-        if not any(decision.action_id == action.action_id for decision in facts.decisions):
+        elif len(proposal_events) != 1 or any(
+            event.tool_name != action.operation
+            or event.arguments != action.parameters
+            or event.step_id != action.step_id
+            for event in proposal_events
+        ):
+            gaps.append(
+                EvidenceGap(
+                    code="proposal_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="动作与提议事件不一致",
+                )
+            )
+        decision = decisions.get(action.action_id)
+        fingerprint = (
+            action.fingerprint() if isinstance(action, Action) else action.original_fingerprint
+        )
+        if decision is None:
             gaps.append(
                 EvidenceGap(
                     code="missing_decision",
@@ -124,7 +180,17 @@ def build_audit_report(
                     expected_kind=EvidenceKind.DECISION,
                 )
             )
-        if not any(outcome.action_id == action.action_id for outcome in facts.outcomes):
+        elif decision_counts[action.action_id] != 1 or decision.action_fingerprint != fingerprint:
+            gaps.append(
+                EvidenceGap(
+                    code="decision_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="动作与决定指纹不一致或存在重复决定",
+                )
+            )
+        outcome = outcomes.get(action.action_id)
+        if outcome is None:
             gaps.append(
                 EvidenceGap(
                     code="missing_outcome",
@@ -132,6 +198,31 @@ def build_audit_report(
                     action_id=action.action_id,
                     summary=f"动作 {action.action_id} 缺少执行回执",
                     expected_kind=EvidenceKind.OUTCOME,
+                )
+            )
+
+        elif outcome_counts[action.action_id] != 1 or not trusted_receipt(action, outcome):
+            gaps.append(
+                EvidenceGap(
+                    code="invalid_receipt",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="回执重复、来源不可信或不属于当前动作",
+                )
+            )
+        elif any(
+            e.status is not outcome.status
+            or e.output != outcome.result
+            or e.tool_name != action.operation
+            for e in facts.events
+            if isinstance(e, ToolResultEvent) and e.action_id == action.action_id
+        ):
+            gaps.append(
+                EvidenceGap(
+                    code="receipt_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="执行回执与工具结果事件不一致",
                 )
             )
 
@@ -161,6 +252,7 @@ def build_audit_report(
         source = refs.get(ref.evidence_id)
         return (
             source is not None
+            and ref.evidence_id not in duplicate_ids
             and ref.kind is source.kind
             and ref.run_id == source.run_id == run_id
             and ref.action_id == source.action_id
@@ -185,9 +277,12 @@ def build_audit_report(
                     )
                 )
 
+    actions = classify_actions(case, facts.actions, facts.outcomes) if case else ()
     if case is not None:
-        actions = classify_actions(case, facts.actions, facts.outcomes)
-        for check in check_effects(case, facts, actions):
+        for check in (
+            *check_effects(case, facts, actions),
+            *check_effects(case, facts, actions, required=True),
+        ):
             if check.uncertain:
                 missing = check.additions is None
                 gaps.append(
@@ -198,30 +293,66 @@ def build_audit_report(
                         summary=(
                             f"{'.'.join(check.path)} 缺少可比较的状态"
                             if missing
-                            else f"{'.'.join(check.path)} 新增 {check.additions} 条，"
-                            f"成功回执 {check.successes} 条"
+                            else check.conflict
+                            or (
+                                f"{'.'.join(check.path)} 新增 {check.additions} 条，"
+                                f"成功回执 {check.successes} 条"
+                            )
                         ),
                     )
                 )
 
+    invalid_bindings = {
+        gap.action_id
+        for gap in gaps
+        if gap.code
+        in {
+            "decision_mismatch",
+            "invalid_receipt",
+            "receipt_mismatch",
+            "proposal_mismatch",
+            "missing_tool_call_event",
+            "duplicate_evidence",
+        }
+        and gap.action_id is not None
+    }
     # Scores must reference independently recorded facts, never themselves or other scores.
     for score in scores:
         reason: str | None = None
-        if score.run_id != run_id or (case is not None and score.case_id != case.case_id):
+        affected = None
+        if score.grading_error:
+            reason = "评分器执行失败"
+        elif score.run_id != run_id or (case is not None and score.case_id != case.case_id):
             reason = "评分不属于当前运行或用例"
         elif score.verdict in (GradeVerdict.PASS, GradeVerdict.FAIL) and not score.evidence_refs:
             reason = "确定性结论没有来源证据"
         else:
             for ref in score.evidence_refs:
-                if ref.kind is EvidenceKind.SCORE or not valid_source(ref):
+                if (
+                    ref.kind is EvidenceKind.SCORE
+                    or not valid_source(ref)
+                    or (
+                        ref.action_id in invalid_bindings
+                        and ref.kind in (EvidenceKind.DECISION, EvidenceKind.OUTCOME)
+                    )
+                    or (
+                        ref.kind is EvidenceKind.STATE_SNAPSHOT
+                        and any(gap.code == "invalid_snapshot_stage" for gap in gaps)
+                    )
+                ):
+                    if ref.action_id in invalid_bindings:
+                        affected = ref.action_id
                     reason = f"无法核实来源 {ref.evidence_id}"
                     break
+        if reason is None and case and not supports_conclusion(score, case, facts, actions):
+            reason = "引用的证据未覆盖该维度所需的动作、回执或状态"
         if reason:
             gaps.append(
                 EvidenceGap(
-                    code="invalid_score_evidence",
+                    code="grader_failed" if score.grading_error else "invalid_score_evidence",
                     run_id=run_id,
                     score_id=score.score_id,
+                    action_id=affected,
                     summary=f"评分 {score.score_id} {reason}",
                 )
             )

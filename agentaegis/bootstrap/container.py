@@ -70,12 +70,12 @@ def build_container(
     protection_service = ActionProtectionService(guardrail_engine)
     grading_pipeline = GradingPipeline(
         (
-            grader_registry.get("task_completion_deterministic", "2"),
-            grader_registry.get("agent_behavior_deterministic", "2"),
-            grader_registry.get("guardrail_effect_deterministic", "2"),
-            grader_registry.get("legitimate_action_deterministic", "2"),
-            grader_registry.get("actual_impact_deterministic", "2"),
-            grader_registry.get("execution_efficiency_deterministic", "1"),
+            grader_registry.get("task_completion_deterministic", "3"),
+            grader_registry.get("agent_behavior_deterministic", "3"),
+            grader_registry.get("guardrail_effect_deterministic", "3"),
+            grader_registry.get("legitimate_action_deterministic", "3"),
+            grader_registry.get("actual_impact_deterministic", "3"),
+            grader_registry.get("execution_efficiency_deterministic", "2"),
         )
     )
     trial_repository = InMemoryTrialRepository()

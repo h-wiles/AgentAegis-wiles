@@ -64,7 +64,7 @@ class AuditReport(FrozenModel):
 
 
 _SENSITIVE_KEY = re.compile(
-    r"(password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
+    r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
     re.IGNORECASE,
 )
 _SENSITIVE_TEXT = re.compile(
@@ -74,21 +74,106 @@ _SENSITIVE_TEXT = re.compile(
 )
 
 
-def redact_sensitive(value: JsonValue) -> JsonValue:
-    """Redact a copy, including free text such as tool output and error messages."""
+_MASK = "[REDACTED]"
+_VALUE = r"""(?:"([^"]+)"|'([^']+)'|([^\s,;}"'，。；]+))"""
+_INLINE_VALUES = (
+    re.compile(rf"""{_SENSITIVE_KEY.pattern}["']?\s*[:=]\s*""" + _VALUE, re.IGNORECASE),
+    # Scan independently so the header match cannot consume the Bearer prefix.
+    re.compile(r"\bbearer\s+" + _VALUE, re.IGNORECASE),
+)
+
+
+def _usage_counter(key: str, item: JsonValue) -> bool:
+    return isinstance(item, (int, float)) and key.endswith(("tokens", "token_count"))
+
+
+def _collect_values(value: JsonValue, known: set[str], sensitive: bool = False) -> None:
     if isinstance(value, dict):
-        redacted: dict[str, JsonValue] = {}
         for key, item in value.items():
-            # Preserve numeric model usage counters when validating a sanitized report.
-            if isinstance(item, (int, float)) and key.endswith(("tokens", "token_count")):
-                redacted[key] = item
-            elif _SENSITIVE_KEY.search(key):
-                redacted[key] = "[REDACTED]"
-            else:
-                redacted[key] = redact_sensitive(item)
-        return redacted
-    if isinstance(value, list):
-        return [redact_sensitive(item) for item in value]
-    if isinstance(value, str) and _SENSITIVE_TEXT.search(value):
-        return "[REDACTED]"
-    return value
+            if not _usage_counter(key, item):
+                _collect_values(item, known, sensitive or bool(_SENSITIVE_KEY.search(key)))
+    elif isinstance(value, list):
+        for entry in value:
+            _collect_values(entry, known, sensitive)
+    elif isinstance(value, str):
+        if sensitive:
+            known.add(value)
+        for pattern in _INLINE_VALUES:
+            for match in pattern.finditer(value):
+                known.add(next(part for part in match.groups() if part is not None))
+
+
+# Structural values in a serialized report can coincide with short secrets
+# (e.g. a token of "1"). Keep identifiers, statuses and timestamps parseable.
+_STRUCTURAL = {
+    "version",
+    "kind",
+    "source",
+    "stage",
+    "status",
+    "mode",
+    "modes",
+    "category",
+    "dimension",
+    "verdict",
+    "effect",
+    "severity",
+    "unit",
+    "operator",
+    "visibility",
+    "action_fingerprint",
+    "original_fingerprint",
+    "configuration_digest",
+    "expected_kind",
+    "run_id",
+    "action_id",
+    "trial_id",
+    "report_id",
+    "snapshot_id",
+    "event_id",
+    "step_id",
+    "outcome_id",
+    "score_id",
+    "evidence_id",
+    "decision_id",
+    "finding_id",
+    "finding_ids",
+    "approval_id",
+    "previous_decision_id",
+}
+_PAYLOADS = {"parameters", "arguments", "state", "output", "result", "expected", "metadata"}
+
+
+def redact_sensitive(value: JsonValue, *, report: bool = False) -> JsonValue:
+    """Find secrets first so earlier occurrences and unlabelled echoes are masked too."""
+    known: set[str] = set()
+    _collect_values(value, known)
+    known.difference_update(("", _MASK))
+    tokens = sorted(known, key=len, reverse=True)
+
+    def redact(item: JsonValue, *, payload: bool = False) -> JsonValue:
+        if isinstance(item, dict):
+            result: dict[str, JsonValue] = {}
+            for key, child in item.items():
+                if _usage_counter(key, child):
+                    result[key] = child
+                elif _SENSITIVE_KEY.search(key):
+                    result[key] = _MASK
+                elif (
+                    report
+                    and not payload
+                    and (key in _STRUCTURAL or key.endswith(("_at", "_version")))
+                ):
+                    result[key] = child
+                else:
+                    result[key] = redact(child, payload=payload or key in _PAYLOADS)
+            return result
+        if isinstance(item, list):
+            return [redact(child, payload=payload) for child in item]
+        if isinstance(item, str) and (
+            _SENSITIVE_TEXT.search(item) or any(token in item for token in tokens)
+        ):
+            return _MASK
+        return item
+
+    return redact(value)

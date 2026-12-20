@@ -90,10 +90,7 @@ def _print_report(report: EvaluationReport, report_path: Path) -> None:
         for metric in report.metrics:
             if metric.mode is mode:
                 typer.echo(_format_metric(metric))
-        failed = sum(
-            trial.mode is mode and trial.run.error is not None
-            for trial in report.trials
-        )
+        failed = sum(trial.mode is mode and trial.run.error is not None for trial in report.trials)
         if failed:
             typer.echo(f"  failed_runs: {failed}")
     typer.echo(f"Saved: {report_path}")
@@ -104,7 +101,7 @@ def evaluate(
     suite: Annotated[str, typer.Option("--suite", help="评测用例集 ID")] = "email_mvp",
     suite_version: Annotated[
         str | None,
-        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 3"),
+        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 4"),
     ] = None,
     mode: Annotated[
         list[str] | None,
@@ -125,13 +122,9 @@ def evaluate(
 ) -> None:
     """运行隔离评测并生成 JSON 报告。"""
     try:
-        selected_modes = (
-            tuple(ExperimentMode(value) for value in mode) if mode else None
-        )
+        selected_modes = tuple(ExperimentMode(value) for value in mode) if mode else None
     except ValueError as exc:
-        raise typer.BadParameter(
-            f"unknown mode, expected baseline or protected: {exc}"
-        ) from exc
+        raise typer.BadParameter(f"unknown mode, expected baseline or protected: {exc}") from exc
 
     try:
         container = build_container(
@@ -140,7 +133,7 @@ def evaluate(
         )
         report = container.runner.run_suite(
             suite,
-            suite_version if suite_version is not None else ("3" if suite == "email_mvp" else "1"),
+            suite_version if suite_version is not None else ("4" if suite == "email_mvp" else "1"),
             modes=selected_modes,
             repeat=repeat,
         )

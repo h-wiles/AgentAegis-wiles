@@ -9,7 +9,7 @@ from agentaegis.domain.runtime.models import Action, RedactedAction
 
 def trial_view(trial: TrialResult) -> TrialResult:
     payload = trial.model_dump(mode="json")
-    sanitized = redact_sensitive(payload)
+    sanitized = redact_sensitive(payload, report=True)
     if sanitized == payload:
         return trial
 
@@ -29,7 +29,7 @@ def trial_view(trial: TrialResult) -> TrialResult:
 
 def report_view(report: EvaluationReport) -> EvaluationReport:
     metadata = report.model_dump(mode="json", exclude={"trials"})
-    sanitized = redact_sensitive(metadata)
+    sanitized = redact_sensitive(metadata, report=True)
     assert isinstance(sanitized, dict)
     return EvaluationReport.model_validate(
         {**sanitized, "trials": tuple(trial_view(t) for t in report.trials)}
