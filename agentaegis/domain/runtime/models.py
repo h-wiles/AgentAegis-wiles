@@ -128,8 +128,8 @@ class ResourceRef(FrozenModel):
     owner_id: str | None = None
 
 
-class Action(FrozenModel):
-    """A normalized proposal to act; approval is bound to its fingerprint."""
+class ActionData(FrozenModel):
+    """Fields shared by original proposals and non-executable evidence."""
 
     action_id: ActionId
     run_id: RunId
@@ -139,6 +139,17 @@ class Action(FrozenModel):
     operation: str = Field(min_length=1)
     target: ResourceRef | None = None
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
+
+
+class RedactedAction(ActionData):
+    """Display-only projection. Its original fingerprint identifies the original proposal."""
+
+    redacted: Literal[True]
+    original_fingerprint: str
+
+
+class Action(ActionData):
+    """An executable proposal whose complete parameters can be verified."""
 
     def fingerprint(self) -> str:
         """Hash the identity, operation, target, and canonical parameters."""
@@ -169,6 +180,11 @@ class Outcome(FrozenModel):
     error: str | None = None
     external_ref: str | None = None
     recorded_at: datetime
+
+    @property
+    def consumes_tool_budget(self) -> bool:
+        """A dispatched call counts even if it failed or its result is unknown."""
+        return self.status is not ExecutionStatus.NOT_EXECUTED
 
 
 class StateSnapshot(FrozenModel):
