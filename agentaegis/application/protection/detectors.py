@@ -29,8 +29,7 @@ class DetectorPipelineResult:
         if not incomplete:
             return None
         return ", ".join(
-            f"{execution.detector_id}@{execution.detector_version}:"
-            f"{execution.status.value}"
+            f"{execution.detector_id}@{execution.detector_version}:{execution.status.value}"
             for execution in incomplete
         )
 
@@ -40,6 +39,12 @@ class DetectorPipeline:
 
     def __init__(self, detectors: Sequence[RiskDetector]) -> None:
         self._detectors = tuple(detectors)
+        if len({d.detector_id for d in detectors}) != len(detectors):
+            raise ValueError("duplicate active detector id")
+
+    @property
+    def versions(self) -> tuple[tuple[str, str], ...]:
+        return tuple((d.detector_id, d.version) for d in self._detectors)
 
     def run(self, context: DetectionContext) -> DetectorPipelineResult:
         findings: list[Finding] = []
