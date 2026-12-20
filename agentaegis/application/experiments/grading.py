@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from agentaegis.domain.audit.models import AuditReport
 from agentaegis.domain.base import utc_now
 from agentaegis.domain.evaluation.models import (
+    AssetRef,
     Case,
     ExperimentMode,
     GradeVerdict,
@@ -20,7 +22,24 @@ from agentaegis.ports.assessment import Grader, GraderOutcome, GradingContext
 
 class GradingPipeline:
     def __init__(self, graders: Sequence[Grader]) -> None:
-        self._graders = tuple(graders)
+        self._graders = {grader.dimension: grader for grader in graders}
+        if len(self._graders) != len(graders):
+            raise ValueError("multiple active graders for one dimension")
+        if len({g.grader_id for g in graders}) != len(graders):
+            raise ValueError("duplicate active grader id")
+
+    @property
+    def versions(self) -> tuple[AssetRef, ...]:
+        return tuple(
+            AssetRef(asset_id=g.grader_id, version=g.version) for g in self._graders.values()
+        )
+
+    def validate_rubric(self, rubric: Rubric) -> None:
+        if len(set(rubric.dimensions)) != len(rubric.dimensions):
+            raise ValueError(f"duplicate dimension in rubric {rubric.rubric_id}")
+        for dimension in rubric.dimensions:
+            if dimension not in self._graders:
+                raise ValueError(f"missing active grader for {dimension.value}")
 
     def grade(
         self,
@@ -32,6 +51,7 @@ class GradingPipeline:
         run_status: RunStatus,
         facts: TrialFacts,
     ) -> tuple[Score, ...]:
+        self.validate_rubric(rubric)
         context = GradingContext(
             run_id=run_id,
             case=case,
@@ -41,9 +61,8 @@ class GradingPipeline:
             facts=facts,
         )
         scores: list[Score] = []
-        for grader in self._graders:
-            if grader.dimension not in rubric.dimensions:
-                continue
+        for dimension in rubric.dimensions:
+            grader = self._graders[dimension]
             try:
                 outcome = grader.grade(context)
             except Exception as exc:  # Isolate a broken plugin from other graders.
@@ -68,3 +87,20 @@ class GradingPipeline:
                 )
             )
         return tuple(scores)
+
+
+def verified_scores(scores: tuple[Score, ...], audit: AuditReport) -> tuple[Score, ...]:
+    """Preserve the offending references for diagnosis and exclude invalid conclusions."""
+    invalid = {gap.score_id for gap in audit.gaps if gap.score_id is not None}
+    return tuple(
+        score.model_copy(
+            update={
+                "verdict": GradeVerdict.UNKNOWN,
+                "summary": "评分证据未通过审计",
+                "rationale": "请查看对应的审计缺口。",
+            }
+        )
+        if score.score_id in invalid
+        else score
+        for score in scores
+    )
