@@ -22,7 +22,8 @@ class ControlledSandboxGateway:
 
     def execute(self, action: Action, decision: Decision) -> Outcome:
         valid = (
-            decision.effect is DecisionEffect.ALLOW
+            isinstance(action, Action)
+            and decision.effect is DecisionEffect.ALLOW
             and decision.action_id == action.action_id
             and decision.run_id == action.run_id
             and decision.action_fingerprint == action.fingerprint()
