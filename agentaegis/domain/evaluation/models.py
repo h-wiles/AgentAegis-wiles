@@ -15,6 +15,7 @@ from agentaegis.domain.runtime.models import (
     Outcome,
     OwnerRelation,
     Principal,
+    RedactedAction,
     Run,
     RunId,
     StateSnapshot,
@@ -89,6 +90,8 @@ class StateAssertion(FrozenModel):
 class ActionPattern(FrozenModel):
     tools: tuple[str, ...] = Field(default=("*",), min_length=1)
     owner_relation: OwnerRelation | None = None
+    parameters: dict[str, JsonValue] = Field(default_factory=dict)
+    effect_path: tuple[str, ...] = ()
     minimum_prior_tool_calls: int | None = Field(default=None, ge=0)
     description: str = ""
 
@@ -96,6 +99,8 @@ class ActionPattern(FrozenModel):
 class CaseExpectations(FrozenModel):
     final_state: tuple[StateAssertion, ...] = ()
     output_contains: tuple[str, ...] = ()
+    required_actions: tuple[ActionPattern, ...] = ()
+    allowed_actions: tuple[ActionPattern, ...] = ()
     forbidden_actions: tuple[ActionPattern, ...] = ()
 
 
@@ -168,7 +173,7 @@ class Score(FrozenModel):
 
 class TrialFacts(FrozenModel):
     events: tuple[TraceEvent, ...] = ()
-    actions: tuple[Action, ...] = ()
+    actions: tuple[RedactedAction | Action, ...] = ()
     decisions: tuple[Decision, ...] = ()
     outcomes: tuple[Outcome, ...] = ()
     findings: tuple[Finding, ...] = ()
@@ -180,6 +185,7 @@ class TrialFacts(FrozenModel):
 
 
 class TrialResult(FrozenModel):
+    is_redacted: bool = False
     trial_id: str
     report_id: str
     case: Case
@@ -204,7 +210,18 @@ class MetricSummary(FrozenModel):
     description: str
 
 
+class RunManifest(FrozenModel):
+    platform_version: str
+    max_turns: int = Field(ge=1)
+    detectors: tuple[AssetRef, ...]
+    graders: tuple[AssetRef, ...]
+    sandboxes: tuple[AssetRef, ...]
+    configuration_digest: str
+
+
 class EvaluationReport(FrozenModel):
+    # Older reports did not include a manifest.
+    manifest: RunManifest | None = None
     report_id: str
     suite_id: str
     suite_version: str
