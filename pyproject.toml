@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentaegis"
-version = "0.1.0"
+version = "0.1.1"
 description = "Security protection, evaluation, and audit platform for LLM agents"
 readme = "README.md"
 requires-python = ">=3.11"
