@@ -18,9 +18,15 @@ class ResolvedValue:
 def resolve_path(state: dict[str, JsonValue], path: tuple[str, ...]) -> ResolvedValue:
     current: JsonValue = state
     for segment in path:
-        if not isinstance(current, dict) or segment not in current:
+        if isinstance(current, dict) and segment in current:
+            current = current[segment]
+        elif isinstance(current, list) and segment.isdecimal():
+            try:
+                current = current[int(segment)]
+            except (ValueError, IndexError):
+                return ResolvedValue(found=False)
+        else:
             return ResolvedValue(found=False)
-        current = current[segment]
     return ResolvedValue(found=True, value=current)
 
 
