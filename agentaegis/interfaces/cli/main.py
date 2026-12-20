@@ -98,9 +98,9 @@ def _print_report(report: EvaluationReport, report_path: Path) -> None:
 def evaluate(
     suite: Annotated[str, typer.Option("--suite", help="评测用例集 ID")] = "email_mvp",
     suite_version: Annotated[
-        str,
-        typer.Option("--suite-version", help="评测用例集版本"),
-    ] = "1",
+        str | None,
+        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 2"),
+    ] = None,
     mode: Annotated[
         list[str] | None,
         typer.Option("--mode", help="运行模式，可重复指定 baseline 或 protected"),
@@ -135,7 +135,7 @@ def evaluate(
         )
         report = container.runner.run_suite(
             suite,
-            suite_version,
+            suite_version if suite_version is not None else ("2" if suite == "email_mvp" else "1"),
             modes=selected_modes,
             repeat=repeat,
         )
