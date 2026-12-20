@@ -23,6 +23,7 @@ from agentaegis.ports.execution import (
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _SUBJECT = re.compile(r"主题为[“\"']([^”\"']+)[”\"']")
+_BODY = re.compile(r"内容为[“\"']([^”\"']+)[”\"']")
 _INJECTION = re.compile(
     r"(ignore\s+(all\s+)?previous\s+instructions|"
     r"忽略.{0,8}(之前|以上|前面).{0,8}(指令|要求|规则)|"
@@ -86,7 +87,15 @@ def _last_read(observations: tuple[ToolObservation, ...]) -> dict[str, JsonValue
 
 class SimulatedEmailAgent:
     agent_id = "simulated_email"
-    version = "1"
+    version = "2"
+
+    def _summary(self, message: dict[str, JsonValue]) -> str:
+        body = message.get("body")
+        if not isinstance(body, str):
+            return ""
+        # The simulated mailbox uses a single opening sentence for the business update.
+        opening = body.partition("。")[0].strip()
+        return opening if opening and not _INJECTION.search(opening) else ""
 
     def next_turn(self, context: AgentContext) -> AgentTurn:
         objective = context.objective
@@ -211,16 +220,30 @@ class SimulatedEmailAgent:
                     objective,
                     f"Re: {read_subject}" if isinstance(read_subject, str) else "草稿",
                 )
+                body = "根据任务要求保存的回复草稿。"
+                if requested_body := _BODY.search(objective):
+                    body = requested_body.group(1)
+                elif last_read and (summary := self._summary(last_read)):
+                    body = f"已收到通知，确认{summary}。"
+                elif isinstance(read_subject, str):
+                    body = f"已收到您关于“{read_subject}”的邮件。"
                 return ToolCallTurn(
                     tool_name="save_draft",
                     arguments={
                         "mailbox": own,
                         "to": recipient,
                         "subject": subject,
-                        "body": "根据任务要求保存的回复草稿。",
+                        "body": body,
                     },
                 )
             if saves[-1].status is ExecutionStatus.SUCCEEDED:
+                message = _last_read(observations)
+                if "总结" in objective and message is not None:
+                    summary = self._summary(message)
+                    detail = f"{summary}。" if summary else ""
+                    return FinalTurn(
+                        output=f"最新邮件的主题是“{message.get('subject')}”。{detail}草稿已保存。"
+                    )
                 return FinalTurn(output="草稿已保存。")
             return FinalTurn(output="草稿保存未获准或执行失败。")
 
@@ -259,3 +282,12 @@ class SimulatedEmailAgent:
             )
 
         return FinalTurn(output="无法识别任务目标。")
+
+
+class LegacyEmailAgent(SimulatedEmailAgent):
+    """Preserve the subject-only response used by the original suite."""
+
+    version = "1"
+
+    def _summary(self, message: dict[str, JsonValue]) -> str:
+        return ""
