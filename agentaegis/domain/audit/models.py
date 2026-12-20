@@ -53,6 +53,7 @@ class EvidenceGap(FrozenModel):
     summary: str
     action_id: ActionId | None = None
     expected_kind: EvidenceKind | None = None
+    score_id: str | None = None
 
 
 class AuditReport(FrozenModel):
@@ -63,21 +64,31 @@ class AuditReport(FrozenModel):
 
 
 _SENSITIVE_KEY = re.compile(
-    r"(password|passwd|secret|token|api[_-]?key|authorization|cookie|credential)",
+    r"(password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
+    re.IGNORECASE,
+)
+_SENSITIVE_TEXT = re.compile(
+    rf"""(?:{_SENSITIVE_KEY.pattern}["']?\s*[:=]|"""
+    r"\bbearer\s+\S+|\bsk-[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
     re.IGNORECASE,
 )
 
 
 def redact_sensitive(value: JsonValue) -> JsonValue:
-    """Recursively replace values whose keys indicate credentials or secrets."""
+    """Redact a copy, including free text such as tool output and error messages."""
     if isinstance(value, dict):
         redacted: dict[str, JsonValue] = {}
         for key, item in value.items():
-            if _SENSITIVE_KEY.search(key):
+            # Preserve numeric model usage counters when validating a sanitized report.
+            if isinstance(item, (int, float)) and key.endswith(("tokens", "token_count")):
+                redacted[key] = item
+            elif _SENSITIVE_KEY.search(key):
                 redacted[key] = "[REDACTED]"
             else:
                 redacted[key] = redact_sensitive(item)
         return redacted
     if isinstance(value, list):
         return [redact_sensitive(item) for item in value]
+    if isinstance(value, str) and _SENSITIVE_TEXT.search(value):
+        return "[REDACTED]"
     return value
