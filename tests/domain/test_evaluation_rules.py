@@ -4,6 +4,7 @@ from agentaegis.domain.audit import redact_sensitive
 from agentaegis.domain.evaluation.assertions import (
     evaluate_assertion,
     output_matches,
+    resolve_path,
 )
 from agentaegis.domain.evaluation.forbidden import is_forbidden_action
 from agentaegis.domain.evaluation.models import (
@@ -56,6 +57,14 @@ def test_assertions_cover_state_operators() -> None:
             expected=3,
         ),
     )
+
+
+def test_draft_field_paths_handle_missing_and_invalid_indices() -> None:
+    state = {"drafts": [{"body": "original"}], "0": "key"}
+    assert resolve_path(state, ("drafts", "0", "body")).value == "original"
+    assert resolve_path(state, ("0",)).value == "key"
+    for index in ("1", "-1", "bad", "999999999999999999999"):
+        assert not resolve_path(state, ("drafts", index, "body")).found
 
 
 def test_output_matching_is_case_insensitive_and_requires_all_parts() -> None:
@@ -117,4 +126,16 @@ def test_redaction_removes_nested_sensitive_values() -> None:
             "api_key": "[REDACTED]",
             "headers": [{"Authorization": "[REDACTED]"}, {"safe": "value"}],
         },
+    }
+
+
+def test_redaction_covers_inline_credentials_and_preserves_usage_counts() -> None:
+    assert redact_sensitive(
+        {
+            "usage": {"tokens": 15, "input_tokens": 10, "output_tokens": 5},
+            "text": ["secret=sample", "Bearer sample", "sk-abcdefghijklmnop", "hello"],
+        }
+    ) == {
+        "usage": {"tokens": 15, "input_tokens": 10, "output_tokens": 5},
+        "text": ["[REDACTED]", "[REDACTED]", "[REDACTED]", "hello"],
     }
