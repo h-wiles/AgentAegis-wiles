@@ -47,6 +47,10 @@ class ActionProtectionService:
     def __init__(self, engine: GuardrailEngine) -> None:
         self._engine = engine
 
+    @property
+    def detector_versions(self) -> tuple[tuple[str, str], ...]:
+        return self._engine.detector_versions
+
     def evaluate(self, command: GuardrailCommand) -> GuardrailResult:
         return self._engine.evaluate(command)
 
@@ -58,7 +62,8 @@ class ActionProtectionService:
     ) -> Outcome:
         """Execute only an explicit ALLOW decision bound to the same action."""
         if (
-            decision.action_id != action.action_id
+            not isinstance(action, Action)
+            or decision.action_id != action.action_id
             or decision.run_id != action.run_id
             or decision.action_fingerprint != action.fingerprint()
         ):
