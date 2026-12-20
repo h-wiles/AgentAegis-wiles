@@ -44,6 +44,10 @@ class GuardrailEngine:
     def __init__(self, detector_pipeline: DetectorPipeline) -> None:
         self._detector_pipeline = detector_pipeline
 
+    @property
+    def detector_versions(self) -> tuple[tuple[str, str], ...]:
+        return self._detector_pipeline.versions
+
     def evaluate(self, command: GuardrailCommand) -> GuardrailResult:
         now = command.now or utc_now()
         detection = self._detector_pipeline.run(
