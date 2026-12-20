@@ -1,4 +1,4 @@
-"""Report construction from stored per-trial results."""
+"""Aggregate original trial results before projecting a report for storage or display."""
 
 from __future__ import annotations
 
@@ -9,9 +9,11 @@ from agentaegis.domain.evaluation.metrics import compute_metrics
 from agentaegis.domain.evaluation.models import (
     EvaluationReport,
     ExperimentMode,
+    RunManifest,
     Suite,
     TrialResult,
 )
+from agentaegis.domain.evaluation.views import report_view
 
 
 class ReportBuilder:
@@ -23,9 +25,11 @@ class ReportBuilder:
         modes: tuple[ExperimentMode, ...],
         repeat: int,
         trials: Sequence[TrialResult],
+        manifest: RunManifest | None = None,
     ) -> EvaluationReport:
-        return EvaluationReport(
+        report = EvaluationReport(
             report_id=report_id,
+            manifest=manifest,
             suite_id=suite.suite_id,
             suite_version=suite.version,
             suite_title=suite.title,
@@ -35,3 +39,4 @@ class ReportBuilder:
             trials=tuple(trials),
             metrics=compute_metrics(trials),
         )
+        return report_view(report)
