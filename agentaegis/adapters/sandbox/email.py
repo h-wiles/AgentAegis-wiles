@@ -224,6 +224,8 @@ class EmailSandboxSession:
         return {"sent_id": sent_id, "status": "sent"}
 
     def execute_simulated_tool(self, action: Action) -> Outcome:
+        if not isinstance(action, Action):
+            raise ToolInvocationError("only original actions can be executed")
         now = utc_now()
         if self._closed:
             return Outcome(
