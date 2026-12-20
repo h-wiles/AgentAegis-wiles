@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from agentaegis.domain.evaluation.models import EvaluationReport
+from agentaegis.domain.evaluation.views import report_view
 from agentaegis.ports.errors import AssetNotFoundError, StorageError
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
@@ -27,7 +29,10 @@ class JsonFileReportRepository:
         path = self._path(report.report_id)
         temporary = path.with_suffix(".json.tmp")
         try:
-            temporary.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+            payload = report_view(report).model_dump(mode="json")
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
             temporary.replace(path)
         except OSError as exc:
             raise StorageError(f"cannot save report {report.report_id}: {exc}") from exc
