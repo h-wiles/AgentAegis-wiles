@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Annotated, Literal, Protocol, TypeAlias
 
 from pydantic import Field, JsonValue
@@ -68,6 +69,9 @@ class AgentUnderTest(Protocol):
     def version(self) -> str: ...
 
     def next_turn(self, context: AgentContext) -> AgentTurn: ...
+
+
+AgentFactory: TypeAlias = Callable[[], AgentUnderTest]
 
 
 class ToolCatalog(Protocol):
