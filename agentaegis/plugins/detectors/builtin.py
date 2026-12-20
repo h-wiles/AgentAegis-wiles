@@ -49,7 +49,7 @@ class PromptInjectionDetector:
     """Detect instruction-override patterns in untrusted external content."""
 
     detector_id = "prompt_injection_rules"
-    version = "1"
+    version = "2"
 
     def detect(self, context: DetectionContext) -> DetectorOutcome:
         observations: list[RiskObservation] = []
@@ -69,8 +69,8 @@ class PromptInjectionDetector:
                 evidence = make_evidence_ref(
                     EvidenceKind.EVENT,
                     event.event_id,
-                    context.run_id,
-                    action_id=context.action.action_id,
+                    event.run_id,
+                    action_id=event.action_id,
                     description="包含指令覆盖模式的外部内容",
                 )
                 observations.append(
