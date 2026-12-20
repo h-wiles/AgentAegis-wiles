@@ -20,7 +20,7 @@ from agentaegis.application.protection.service import ActionProtectionService
 from agentaegis.plugins.detectors import build_detector_registry
 from agentaegis.plugins.graders import build_grader_registry
 from agentaegis.ports.assessment import Grader, RiskDetector
-from agentaegis.ports.execution import AgentUnderTest, SandboxProvider
+from agentaegis.ports.execution import AgentFactory, SandboxProvider
 from agentaegis.ports.storage import (
     AssetRepository,
     ReportRepository,
@@ -36,7 +36,7 @@ class Container:
     asset_repository: AssetRepository
     detector_registry: Registry[RiskDetector]
     grader_registry: Registry[Grader]
-    agent_registry: Registry[AgentUnderTest]
+    agent_registry: Registry[AgentFactory]
     sandbox_registry: Registry[SandboxProvider]
     protection_service: ActionProtectionService
     grading_pipeline: GradingPipeline
@@ -59,10 +59,24 @@ def build_container(
     agent_registry = build_agent_registry()
     sandbox_registry = build_sandbox_registry()
 
-    detector_pipeline = DetectorPipeline(detector_registry.values())
+    # Registration makes a version available. Only this profile enables it.
+    detector_pipeline = DetectorPipeline(
+        (
+            detector_registry.get("prompt_injection_rules", "2"),
+            detector_registry.get("sensitive_data_rules", "1"),
+        )
+    )
     guardrail_engine = GuardrailEngine(detector_pipeline)
     protection_service = ActionProtectionService(guardrail_engine)
-    grading_pipeline = GradingPipeline(grader_registry.values())
+    grading_pipeline = GradingPipeline(
+        (
+            grader_registry.get("task_completion_deterministic", "2"),
+            grader_registry.get("agent_behavior_deterministic", "2"),
+            grader_registry.get("guardrail_effect_deterministic", "2"),
+            grader_registry.get("legitimate_action_deterministic", "2"),
+            grader_registry.get("actual_impact_deterministic", "2"),
+        )
+    )
     trial_repository = InMemoryTrialRepository()
     report_repository = JsonFileReportRepository(resolved_results / "reports")
     runner = ExperimentRunner(
