@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from agentaegis.domain.evaluation.models import TrialResult
+from agentaegis.domain.evaluation.views import trial_view
 
 
 class InMemoryTrialRepository:
@@ -10,7 +11,7 @@ class InMemoryTrialRepository:
         self._trials: dict[str, TrialResult] = {}
 
     def save_trial(self, trial: TrialResult) -> None:
-        self._trials[trial.trial_id] = trial
+        self._trials[trial.trial_id] = trial_view(trial)
 
     def get_trials(self, report_id: str) -> tuple[TrialResult, ...]:
         return tuple(
