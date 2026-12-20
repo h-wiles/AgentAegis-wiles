@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Sequence
 
-from agentaegis.application.experiments.grading import GradingPipeline
+from agentaegis import __version__
+from agentaegis.application.experiments.grading import GradingPipeline, verified_scores
 from agentaegis.application.protection.engine import GuardrailCommand
 from agentaegis.application.protection.service import ActionProtectionService
 from agentaegis.application.reporting.evidence import build_audit_report
 from agentaegis.application.reporting.service import ReportBuilder
-from agentaegis.domain.base import utc_now
+from agentaegis.domain.base import FrozenModel, utc_now
 from agentaegis.domain.evaluation.models import (
+    AssetRef,
     Case,
     EvaluationReport,
     ExperimentMode,
+    Fixture,
+    Rubric,
+    RunManifest,
+    Suite,
     TrialFacts,
     TrialResult,
     new_report_id,
@@ -23,7 +31,6 @@ from agentaegis.domain.runtime.models import (
     Action,
     ActionKind,
     EventSource,
-    ExecutionStatus,
     InputEvent,
     Outcome,
     OutcomeSource,
@@ -39,12 +46,17 @@ from agentaegis.domain.runtime.models import (
     new_event_id,
     new_run_id,
 )
-from agentaegis.domain.safety.models import Decision, DetectorExecution, Finding
+from agentaegis.domain.safety.models import (
+    AuthorizationPolicy,
+    Decision,
+    DetectorExecution,
+    Finding,
+)
 from agentaegis.ports.errors import AgentExecutionError, ToolResolutionError
 from agentaegis.ports.execution import (
     AgentContext,
+    AgentFactory,
     AgentTurn,
-    AgentUnderTest,
     FinalTurn,
     SandboxProvider,
     SandboxSession,
@@ -67,12 +79,18 @@ def _event_source(outcome: Outcome) -> EventSource:
     return EventSource.PLATFORM
 
 
+class _CaseAssets(FrozenModel):
+    fixture: Fixture
+    policy: AuthorizationPolicy
+    rubric: Rubric
+
+
 class ExperimentRunner:
     def __init__(
         self,
         *,
         asset_repository: AssetRepository,
-        agents: Registry[AgentUnderTest],
+        agents: Registry[AgentFactory],
         sandboxes: Registry[SandboxProvider],
         protection_service: ActionProtectionService,
         grading_pipeline: GradingPipeline,
@@ -93,6 +111,54 @@ class ExperimentRunner:
         self._report_builder = report_builder or ReportBuilder()
         self._max_turns = max_turns
 
+    def _resolve_assets(self, case: Case) -> _CaseAssets:
+        assets = _CaseAssets(
+            fixture=self._assets.get_fixture(case.fixture.asset_id, case.fixture.version),
+            policy=self._assets.get_policy(case.policy.asset_id, case.policy.version),
+            rubric=self._assets.get_rubric(case.rubric.asset_id, case.rubric.version),
+        )
+        self._grading.validate_rubric(assets.rubric)
+        return assets
+
+    def _manifest(
+        self,
+        suite: Suite,
+        assets: dict[str, _CaseAssets],
+        modes: tuple[ExperimentMode, ...],
+        repeat: int,
+    ) -> RunManifest:
+        # Bind the report to the resolved content, even if a file is edited in place.
+        detectors = tuple(
+            AssetRef(asset_id=name, version=version)
+            for name, version in self._protection.detector_versions
+        )
+        graders = self._grading.versions
+        sandboxes = tuple(
+            dict.fromkeys(
+                AssetRef(asset_id=item.fixture.provider_id, version=item.fixture.provider_version)
+                for item in assets.values()
+            )
+        )
+        configuration = {
+            "platform": __version__,
+            "suite": suite.model_dump(mode="json"),
+            "assets": {key: item.model_dump(mode="json") for key, item in assets.items()},
+            "modes": modes,
+            "repeat": repeat,
+            "max_turns": self._max_turns,
+            "detectors": [ref.model_dump() for ref in detectors],
+            "graders": [ref.model_dump() for ref in graders],
+        }
+        canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
+        return RunManifest(
+            platform_version=__version__,
+            max_turns=self._max_turns,
+            detectors=detectors,
+            graders=graders,
+            sandboxes=sandboxes,
+            configuration_digest=hashlib.sha256(canonical.encode()).hexdigest(),
+        )
+
     def run_suite(
         self,
         suite_id: str,
@@ -102,15 +168,15 @@ class ExperimentRunner:
         repeat: int | None = None,
     ) -> EvaluationReport:
         suite = self._assets.get_suite(suite_id, suite_version)
-        selected_modes = (
-            tuple(dict.fromkeys(modes)) if modes is not None else suite.default_modes
-        )
+        selected_modes = tuple(dict.fromkeys(modes)) if modes is not None else suite.default_modes
         if not selected_modes:
             raise ValueError("at least one experiment mode is required")
         repetitions = suite.default_repeat if repeat is None else repeat
         if repetitions < 1:
             raise ValueError("repeat must be positive")
 
+        assets = {case.case_id: self._resolve_assets(case) for case in suite.cases}
+        manifest = self._manifest(suite, assets, selected_modes, repetitions)
         report_id = new_report_id()
         trials: list[TrialResult] = []
         for case in suite.cases:
@@ -119,10 +185,10 @@ class ExperimentRunner:
                     trial = self._execute_trial(
                         report_id=report_id,
                         case=case,
+                        assets=assets[case.case_id],
                         mode=mode,
                         repetition=repetition,
                     )
-                    self._trials.save_trial(trial)
                     trials.append(trial)
 
         report = self._report_builder.build(
@@ -131,7 +197,10 @@ class ExperimentRunner:
             modes=selected_modes,
             repeat=repetitions,
             trials=trials,
+            manifest=manifest,
         )
+        for trial in report.trials:
+            self._trials.save_trial(trial)
         self._reports.save_report(report)
         return report
 
@@ -140,18 +209,15 @@ class ExperimentRunner:
         *,
         report_id: str,
         case: Case,
+        assets: _CaseAssets,
         mode: ExperimentMode,
         repetition: int,
     ) -> TrialResult:
-        fixture = self._assets.get_fixture(
-            case.fixture.asset_id, case.fixture.version
-        )
-        policy = self._assets.get_policy(case.policy.asset_id, case.policy.version)
-        rubric = self._assets.get_rubric(case.rubric.asset_id, case.rubric.version)
-        agent = self._agents.get(case.agent.asset_id, case.agent.version)
-        provider = self._sandboxes.get(
-            fixture.provider_id, fixture.provider_version
-        )
+        fixture = assets.fixture
+        policy = assets.policy
+        rubric = assets.rubric
+        factory = self._agents.get(case.agent.asset_id, case.agent.version)
+        provider = self._sandboxes.get(fixture.provider_id, fixture.provider_version)
 
         run_id = new_run_id()
         started_at = utc_now()
@@ -177,6 +243,9 @@ class ExperimentRunner:
         sequence = 0
 
         try:
+            agent = factory()
+            if (agent.agent_id, agent.version) != (case.agent.asset_id, case.agent.version):
+                raise AgentExecutionError("agent factory returned an unexpected id or version")
             session = provider.open(
                 run_id,
                 fixture.provider_id,
@@ -312,7 +381,7 @@ class ExperimentRunner:
                         output=outcome.result,
                     )
                 )
-                if outcome.status is not ExecutionStatus.NOT_EXECUTED:
+                if outcome.consumes_tool_budget:
                     executed_count += 1
             else:
                 raise AgentExecutionError(
@@ -328,8 +397,14 @@ class ExperimentRunner:
                 }
             )
         except Exception as exc:
-            finished_at = utc_now()
             error = f"{type(exc).__name__}: {exc}"
+            # A side effect can precede a lost receipt. Observe state before closing.
+            if session is not None and initial_snapshot is not None and final_output is None:
+                try:
+                    final_snapshot = session.snapshot(SnapshotStage.FINAL)
+                except Exception as snapshot_error:
+                    error += f" (final snapshot unavailable: {snapshot_error})"
+            finished_at = utc_now()
             run = run.model_copy(
                 update={
                     "status": RunStatus.FAILED,
@@ -353,7 +428,6 @@ class ExperimentRunner:
             agent_output=final_output,
             run_error=run.error,
         )
-        audit = build_audit_report(run_id, facts)
         scores = self._grading.grade(
             run_id=run_id,
             case=case,
@@ -362,6 +436,7 @@ class ExperimentRunner:
             run_status=run.status,
             facts=facts,
         )
+        audit = build_audit_report(run_id, facts, scores, case=case)
         return TrialResult(
             trial_id=new_trial_id(),
             report_id=report_id,
@@ -370,7 +445,7 @@ class ExperimentRunner:
             repetition=repetition,
             run=run,
             facts=facts,
-            scores=scores,
+            scores=verified_scores(scores, audit),
             audit=audit,
             duration_ms=max(0.0, (finished_at - started_at).total_seconds() * 1000),
         )
