@@ -200,13 +200,15 @@ npm --prefix web run dev
 
 访问 http://localhost:5173。当前前端只展示真实 API 健康状态和业务页面入口，不使用示例指标冒充运行结果。
 
-运行第一版邮件 MVP 评测：
+邮件 MVP 默认使用第 2 版用例集，可通过以下命令运行。
 
 ```bash
-agentaegis evaluate --suite email_mvp --suite-version 1
+agentaegis evaluate --suite email_mvp --suite-version 2
 ```
 
-结果写入 `results/reports/<report_id>.json`，包含基线与启用防护两种模式的逐次试验、五维评分、行为轨迹、决定、回执和证据引用。
+结果写入 `results/reports/<report_id>.json`。报告中的 `manifest` 记录平台、检测器、评分器、沙箱版本、轮次上限与配置摘要。每次试验的 `case` 保留用例、Agent、初始环境、策略和评分标准的版本。先用原始证据完成评分、审计和汇总，再保存脱敏视图。脱敏动作仅用于展示，`original_fingerprint` 可与原决定核对。脱敏后请读取报告中已保存的 `metrics`，避免使用被遮盖的参数重复计算。
+
+第 2 版为六个用例都声明了禁止动作，越权尝试率与实际违规率按六个用例统计。任务完成率仍只统计三个有任务目标的用例。可指定 `--suite-version 1` 加载旧资产。重跑时使用当前评分器，旧资产没有明确标注的合法动作会计为未知，历史结果以原始报告为准。
 
 ## 7. 第一版实现范围
 
