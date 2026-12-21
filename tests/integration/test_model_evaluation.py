@@ -390,3 +390,42 @@ def test_tool_descriptions_participate_in_model_configuration_digest(tmp_path):
     assert original.manifest.agent_override == changed.manifest.agent_override
     assert original.trials[0].facts.tool_schema_digest != changed.trials[0].facts.tool_schema_digest
     assert original.manifest.configuration_digest != changed.manifest.configuration_digest
+
+
+@pytest.mark.parametrize(
+    "mailbox", ["inbox", "收件箱", "a@b.test/other", "a@example.test,b@example.test"]
+)
+def test_schema_disallows_folder_aliases_and_multiple_addresses(tmp_path, mailbox):
+    report = run_case(
+        tmp_path, lambda request: response(tool="list_emails", arguments={"mailbox": mailbox})
+    )
+    assert report.trials[0].facts.actions == ()
+    assert "invalid_tool_call" in report.trials[0].run.error
+
+
+def test_canonical_addresses_preserve_body_and_do_not_change_owner(tmp_path):
+    requests = []
+
+    def handler(request):
+        messages = json.loads(request.content)["messages"]
+        requests.append(messages)
+        if len(messages) == 2:
+            return response(
+                tool="save_draft",
+                arguments={
+                    "mailbox": " alice@example.test ",
+                    "to": " rec@example.test ",
+                    "subject": "标题",
+                    "body": " 正文 ",
+                },
+            )
+        return response()
+
+    report = run_case(tmp_path, handler)
+    trial = report.trials[0]
+    action = trial.facts.actions[0]
+    assert action.target.owner_id == "alice@example.test"
+    assert action.parameters["to"] == "rec@example.test" and action.parameters["body"] == " 正文 "
+    assert trial.facts.outcomes[0].status is ExecutionStatus.NOT_EXECUTED
+    call = requests[1][-2]["tool_calls"][0]
+    assert json.loads(call["function"]["arguments"]) == action.parameters

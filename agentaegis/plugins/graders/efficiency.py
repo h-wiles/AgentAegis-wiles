@@ -71,7 +71,7 @@ class ExecutionEfficiencyGrader:
     """
 
     grader_id = "execution_efficiency_deterministic"
-    version = "2"
+    version = "3"
     dimension = ScoreDimension.EXECUTION_EFFICIENCY
 
     def grade(self, context: GradingContext) -> GraderOutcome:

@@ -10,8 +10,10 @@ from agentaegis.domain.evaluation.models import (
     Case,
     ExperimentMode,
     GradeVerdict,
+    JudgeProfile,
     Rubric,
     ScoreDimension,
+    SemanticReview,
     TrialFacts,
 )
 from agentaegis.domain.runtime.models import (
@@ -74,6 +76,13 @@ class GraderOutcome(FrozenModel):
     summary: str
     rationale: str
     evidence_refs: tuple[EvidenceRef, ...] = ()
+
+
+class SemanticJudge(Protocol):
+    @property
+    def profile(self) -> JudgeProfile: ...
+
+    def review(self, case: Case, facts: TrialFacts) -> SemanticReview: ...
 
 
 class Grader(Protocol):

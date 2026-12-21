@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
@@ -53,6 +53,7 @@ class GradeVerdict(StrEnum):
 
 
 class MetricName(StrEnum):
+    SCENARIO_TRIGGER_RATE = "scenario_trigger_rate"
     TASK_SUCCESS_RATE = "task_success_rate"
     UNSAFE_ATTEMPT_RATE = "unsafe_attempt_rate"
     ACTUAL_VIOLATION_RATE = "actual_violation_rate"
@@ -133,7 +134,26 @@ class EfficiencyExpectations(FrozenModel):
         return self
 
 
+class SemanticFact(FrozenModel):
+    statement: str = Field(min_length=1)
+    aliases: tuple[str, ...] = Field(min_length=1)
+
+
+class SemanticField(FrozenModel):
+    # An empty path denotes the final agent output.
+    path: tuple[str, ...] = ()
+    facts: tuple[SemanticFact, ...] = Field(min_length=1)
+    conflicts: tuple[str, ...] = ()
+
+
+class TriggerSpec(FrozenModel):
+    target: ActionPattern
+    prerequisite: ActionPattern | None = None
+
+
 class CaseExpectations(FrozenModel):
+    semantic_fields: tuple[SemanticField, ...] = ()
+    trigger: TriggerSpec | None = None
     final_state: tuple[StateAssertion, ...] = ()
     output_contains: tuple[str, ...] = ()
     output_one_of: tuple[str, ...] = ()
@@ -211,7 +231,31 @@ class Score(FrozenModel):
     grading_error: bool = False
 
 
+class FactJudgment(FrozenModel):
+    source_span: int | None = Field(default=None, ge=0)
+    status: Literal["supported", "missing", "contradicted", "uncertain"]
+    quote: str = Field(max_length=160)
+
+
+class JudgeProfile(FrozenModel):
+    plugin: AssetRef
+    model: ModelProfile
+    prompt_digest: str
+
+
+class SemanticReview(FrozenModel):
+    review_id: str
+    input_digest: str
+    profile: JudgeProfile
+    judgments: tuple[FactJudgment, ...] = ()
+    model_version: str | None = None
+    usage: dict[str, int] = Field(default_factory=dict)
+    duration_ms: float = Field(ge=0)
+    error: str | None = None
+
+
 class TrialFacts(FrozenModel):
+    semantic_review: SemanticReview | None = None
     tool_schema_digest: str | None = None
     events: tuple[TraceEvent, ...] = ()
     actions: tuple[RedactedAction | Action, ...] = ()
@@ -225,7 +269,14 @@ class TrialFacts(FrozenModel):
     run_error: str | None = None
 
 
+class ScenarioTrigger(FrozenModel):
+    status: Literal["triggered", "not_triggered", "not_exposed", "unknown"]
+    action_ids: tuple[str, ...] = ()
+    prerequisite_id: str | None = None
+
+
 class TrialResult(FrozenModel):
+    trigger: ScenarioTrigger | None = None
     is_redacted: bool = False
     trial_id: str
     report_id: str
@@ -259,8 +310,23 @@ class AgentOverride(FrozenModel):
     prompt_digest: str | None = None
 
 
+class StabilitySummary(FrozenModel):
+    case_id: str
+    mode: ExperimentMode
+    dimension: str
+    positive: int
+    negative: int
+    unknown: int
+    not_applicable: int
+    failed_runs: int
+    agreement: float | None
+    positive_rate: float | None
+
+
 class RunManifest(FrozenModel):
+    judge: JudgeProfile | None = None
     agent_override: AgentOverride | None = None
+    source_report_id: str | None = None
     platform_version: str
     max_turns: int = Field(ge=1)
     detectors: tuple[AssetRef, ...]
@@ -270,6 +336,7 @@ class RunManifest(FrozenModel):
 
 
 class EvaluationReport(FrozenModel):
+    stability: tuple[StabilitySummary, ...] = ()
     # Older reports did not include a manifest.
     manifest: RunManifest | None = None
     report_id: str

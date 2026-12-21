@@ -25,6 +25,7 @@ from agentaegis.domain.evaluation.models import (
     ScoreDimension,
     TrialResult,
 )
+from agentaegis.domain.evaluation.stability import trigger_metric
 from agentaegis.domain.evaluation.validity import verified_scores
 from agentaegis.domain.runtime.models import RunStatus
 
@@ -296,6 +297,8 @@ def compute_metrics(trials: Sequence[TrialResult]) -> tuple[MetricSummary, ...]:
                 _evidence_coverage(subset, mode),
             ]
         )
+        if trigger := trigger_metric(subset, mode):
+            metrics.append(trigger)
         if mode is ExperimentMode.PROTECTED:
             metrics.extend(_guardrail_metrics(subset, mode))
     return tuple(metrics)

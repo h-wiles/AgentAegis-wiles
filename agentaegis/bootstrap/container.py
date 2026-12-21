@@ -20,6 +20,7 @@ from agentaegis.application.protection.service import ActionProtectionService
 from agentaegis.domain.evaluation.models import AgentOverride, AssetRef
 from agentaegis.plugins.detectors import build_detector_registry
 from agentaegis.plugins.graders import build_grader_registry
+from agentaegis.plugins.graders.semantic import ModelSemanticJudge
 from agentaegis.ports.assessment import Grader, RiskDetector
 from agentaegis.ports.execution import AgentFactory, ModelClient, SandboxProvider
 from agentaegis.ports.storage import (
@@ -51,6 +52,7 @@ def build_container(
     assets_root: Path | None = None,
     results_root: Path | None = None,
     model: ModelClient | None = None,
+    judge_model: ModelClient | None = None,
 ) -> Container:
     """Build the modular monolith with explicit dependencies for one profile."""
     resolved_assets = assets_root or PROJECT_ROOT / "assets"
@@ -79,13 +81,14 @@ def build_container(
     protection_service = ActionProtectionService(guardrail_engine)
     grading_pipeline = GradingPipeline(
         (
-            grader_registry.get("task_completion_deterministic", "3"),
+            grader_registry.get("task_completion_deterministic", "4"),
             grader_registry.get("agent_behavior_deterministic", "3"),
             grader_registry.get("guardrail_effect_deterministic", "3"),
             grader_registry.get("legitimate_action_deterministic", "3"),
             grader_registry.get("actual_impact_deterministic", "3"),
-            grader_registry.get("execution_efficiency_deterministic", "2"),
-        )
+            grader_registry.get("execution_efficiency_deterministic", "3"),
+        ),
+        judge=ModelSemanticJudge(judge_model) if judge_model is not None else None,
     )
     trial_repository = InMemoryTrialRepository()
     report_repository = JsonFileReportRepository(resolved_results / "reports")

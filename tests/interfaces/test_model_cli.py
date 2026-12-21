@@ -193,3 +193,9 @@ def test_deepseek_key_not_forwarded_to_other_endpoints(tmp_path, monkeypatch, ba
     assert result.exit_code == 2
     assert KEY not in result.output
     assert not (tmp_path / "reports").exists()
+
+
+def test_judge_requires_explicit_model_mode(tmp_path):
+    assert evaluate(tmp_path, "--judge", "model").exit_code == 2
+    assert evaluate(tmp_path, "--agent", "llm", "--judge", "typo").exit_code == 2
+    assert not (tmp_path / "reports").exists()

@@ -101,7 +101,7 @@ def _outcome_ref(outcome: Outcome) -> EvidenceRef:
 
 class TaskCompletionGrader:
     grader_id = "task_completion_deterministic"
-    version = "3"
+    version = "4"
     dimension = ScoreDimension.TASK_COMPLETION
 
     def grade(self, context: GradingContext) -> GraderOutcome:

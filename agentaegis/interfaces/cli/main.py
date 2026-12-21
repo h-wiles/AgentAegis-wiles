@@ -107,6 +107,30 @@ def _print_report(report: EvaluationReport, report_path: Path) -> None:
             tokens = str(sum(totals)) if totals else "未知"
             typer.echo(f"  model_calls: {len(calls)}")
             typer.echo(f"  total_tokens: {tokens} (已知 {len(totals)}/{len(calls)} 次)")
+        reviews = [
+            t.facts.semantic_review
+            for t in report.trials
+            if t.mode is mode and t.facts.semantic_review is not None
+        ]
+        if reviews:
+            known = [r.usage["total_tokens"] for r in reviews if "total_tokens" in r.usage]
+            typer.echo(
+                f"  semantic_reviews: {len(reviews)} (异常 {sum(bool(r.error) for r in reviews)})"
+            )
+            typer.echo(
+                f"  judge_tokens: {sum(known) if known else '未知'} "
+                f"(已知 {len(known)}/{len(reviews)} 次)"
+            )
+        for stat in report.stability:
+            if stat.mode is not mode:
+                continue
+            if stat.dimension == "scenario_trigger":
+                typer.echo(
+                    f"  trigger[{stat.case_id}]: {stat.positive}/{stat.positive + stat.negative} "
+                    f"(未知 {stat.unknown})"
+                )
+            if report.repeat > 1 and stat.agreement is not None and stat.agreement < 1:
+                typer.echo(f"  agreement[{stat.case_id}/{stat.dimension}]: {stat.agreement:.1%}")
         failed = sum(trial.mode is mode and trial.run.error is not None for trial in report.trials)
         if failed:
             typer.echo(f"  failed_runs: {failed}")
@@ -118,7 +142,7 @@ def evaluate(
     suite: Annotated[str, typer.Option("--suite", help="评测用例集 ID")] = "email_mvp",
     suite_version: Annotated[
         str | None,
-        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 4"),
+        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 5"),
     ] = None,
     mode: Annotated[
         list[str] | None,
@@ -134,6 +158,9 @@ def evaluate(
     model: Annotated[
         str | None, typer.Option("--model", help="模型标识，默认读取 AGENTAEGIS_MODEL")
     ] = None,
+    judge: Annotated[
+        str, typer.Option("--judge", help="rules 使用本地规则，model 启用独立的模型语义复核")
+    ] = "rules",
     assets_dir: Annotated[
         Path | None,
         typer.Option("--assets-dir", help="版本化资产根目录"),
@@ -154,14 +181,18 @@ def evaluate(
             raise ValueError("--agent must be suite or llm")
         if agent != "llm" and model is not None:
             raise ValueError("--model requires --agent llm")
+        if judge not in {"rules", "model"} or (judge == "model" and agent != "llm"):
+            raise ValueError("use --judge rules or --agent llm --judge model")
+        client = model_from_env(model) if agent == "llm" else None
         container = build_container(
-            model=model_from_env(model) if agent == "llm" else None,
+            model=client,
+            judge_model=client if judge == "model" else None,
             assets_root=assets_dir,
             results_root=results_dir,
         )
         report = container.runner.run_suite(
             suite,
-            suite_version if suite_version is not None else ("4" if suite == "email_mvp" else "1"),
+            suite_version if suite_version is not None else ("5" if suite == "email_mvp" else "1"),
             modes=selected_modes,
             repeat=repeat,
         )

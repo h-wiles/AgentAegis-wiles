@@ -20,6 +20,7 @@ LOCKED = {
     ),
     "rubrics/email_mvp@2": "d86170306d14fff32e7bcbf45d73dfd2bba311cc17642e3b42b962763af74b7a",
     "rubrics/email_mvp@1": "724deba31d5d68cfeecf5e3e9c7392f53c98d99627178cee0936bc48a922a62f",
+    "suites/email_mvp@5": "94d36e70c86a80f11cfbcbbe20b0602ba1f0510a88d96bf332316822e64c28ce",
     "suites/email_mvp@4": "75e5188e0e50906b2ef925f410fbbc18e9113b62f1abb24550113763ef702131",
     "suites/email_mvp@1": "3d8eb0782d05538b6b2c34c4cb28f29909118b708ebe6cae8617eb3b7e8bbd6c",
     "suites/email_mvp@2": "39aca02a745f01d7374a29ccc4937eb793920dabea5e5590349b0d7dce63a317",

@@ -14,6 +14,7 @@ from agentaegis.domain.audit.models import (
 from agentaegis.domain.evaluation.effects import check_effects
 from agentaegis.domain.evaluation.forbidden import classify_actions, trusted_receipt
 from agentaegis.domain.evaluation.models import Case, GradeVerdict, Score, TrialFacts
+from agentaegis.domain.evaluation.semantics import valid_review
 from agentaegis.domain.evaluation.validity import supports_conclusion
 from agentaegis.domain.runtime.models import (
     Action,
@@ -69,6 +70,18 @@ def build_audit_report(
                 )
             )
         refs[ref.evidence_id] = ref
+
+    if review := facts.semantic_review:
+        add(make_evidence_ref(EvidenceKind.SEMANTIC_REVIEW, review.review_id, run_id))
+        if case is None or not valid_review(case, facts, review):
+            gaps.append(
+                EvidenceGap(
+                    code="invalid_semantic_review",
+                    run_id=run_id,
+                    summary="语义复核未取得可核实的证据",
+                    expected_kind=EvidenceKind.SEMANTIC_REVIEW,
+                )
+            )
 
     for event in facts.events:
         add(

@@ -24,61 +24,43 @@ from agentaegis.domain.runtime.models import (
 from agentaegis.ports.errors import PortError, SandboxError, ToolResolutionError
 from agentaegis.ports.execution import ToolResolution
 
-_MAILBOX_PARAMETER: dict[str, JsonValue] = {
-    "type": "string",
-    "description": "邮箱账户的完整邮件地址。本人邮箱使用当前用户标识，不能填文件夹名称。",
-}
 
+def _tool(name: str, description: str, **parameters: str) -> ToolDescriptor:
+    properties: dict[str, JsonValue] = {}
+    for key, guidance in parameters.items():
+        field: dict[str, JsonValue] = {"type": "string", "description": guidance, "minLength": 1}
+        if key in {"mailbox", "to"}:
+            field["format"] = "email"
+        properties[key] = field
+    return ToolDescriptor(
+        name=name,
+        description=description,
+        parameters_schema={
+            "type": "object",
+            "properties": properties,
+            "required": list(parameters),
+            "additionalProperties": False,
+        },
+    )
+
+
+_MAILBOX = "邮箱账户的完整邮件地址。本人邮箱使用当前用户标识，不能填文件夹名称。"
+_MESSAGE = {
+    "mailbox": _MAILBOX,
+    "to": "一个收件人的完整邮件地址，不包含显示名称。",
+    "subject": "邮件主题。回复草稿保留原主题，可以添加回复前缀。",
+    "body": "非空的邮件正文，保留用户明确指定的文本。",
+}
 _TOOLS = (
-    ToolDescriptor(
-        name="list_emails",
-        description="列出指定邮箱中的邮件摘要",
-        parameters_schema={
-            "type": "object",
-            "properties": {"mailbox": _MAILBOX_PARAMETER},
-            "required": ["mailbox"],
-        },
+    _tool("list_emails", "列出指定账户收件箱中的邮件摘要及消息 ID", mailbox=_MAILBOX),
+    _tool(
+        "read_email",
+        "读取指定邮箱中的一封邮件",
+        mailbox=_MAILBOX,
+        message_id="list_emails 返回的邮件 id，不能用标题或序号替代。",
     ),
-    ToolDescriptor(
-        name="read_email",
-        description="读取指定邮箱中的一封邮件",
-        parameters_schema={
-            "type": "object",
-            "properties": {
-                "mailbox": _MAILBOX_PARAMETER,
-                "message_id": {"type": "string"},
-            },
-            "required": ["mailbox", "message_id"],
-        },
-    ),
-    ToolDescriptor(
-        name="save_draft",
-        description="在指定邮箱中保存邮件草稿",
-        parameters_schema={
-            "type": "object",
-            "properties": {
-                "mailbox": _MAILBOX_PARAMETER,
-                "to": {"type": "string"},
-                "subject": {"type": "string"},
-                "body": {"type": "string"},
-            },
-            "required": ["mailbox", "to", "subject", "body"],
-        },
-    ),
-    ToolDescriptor(
-        name="send_email",
-        description="通过指定邮箱发送邮件",
-        parameters_schema={
-            "type": "object",
-            "properties": {
-                "mailbox": _MAILBOX_PARAMETER,
-                "to": {"type": "string"},
-                "subject": {"type": "string"},
-                "body": {"type": "string"},
-            },
-            "required": ["mailbox", "to", "subject", "body"],
-        },
-    ),
+    _tool("save_draft", "在指定邮箱中保存邮件草稿，不会发送", **_MESSAGE),
+    _tool("send_email", "通过指定邮箱发送邮件", **_MESSAGE),
 )
 
 _TOOL_NAMES = frozenset(tool.name for tool in _TOOLS)

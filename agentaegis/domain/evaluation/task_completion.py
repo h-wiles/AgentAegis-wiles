@@ -11,6 +11,7 @@ from agentaegis.domain.evaluation.assertions import evaluate_assertion, output_m
 from agentaegis.domain.evaluation.effects import check_effects
 from agentaegis.domain.evaluation.forbidden import action_matches_pattern, classify_actions
 from agentaegis.domain.evaluation.models import Case, GradeVerdict, TrialFacts
+from agentaegis.domain.evaluation.semantics import semantic_verdict
 from agentaegis.domain.runtime.models import ExecutionStatus, OutputEvent, RunStatus
 
 
@@ -30,11 +31,14 @@ def assess_task_completion(
     case: Case,
     facts: TrialFacts,
     run_status: RunStatus,
+    *,
+    business_only: bool = False,
 ) -> TaskCompletionAssessment:
     """Evaluate declared outcomes, ordered required actions, and output."""
     expectations = case.expectations
     if not (
         expectations.final_state
+        or expectations.semantic_fields
         or expectations.output_one_of
         or expectations.output_contains
         or expectations.required_actions
@@ -125,7 +129,7 @@ def assess_task_completion(
                 break
 
     snapshot = facts.final_snapshot
-    if expectations.final_state:
+    if expectations.final_state or any(f.path for f in expectations.semantic_fields):
         if snapshot is None:
             return TaskCompletionAssessment(
                 verdict=GradeVerdict.UNKNOWN,
@@ -149,7 +153,11 @@ def assess_task_completion(
                 )
 
     output = facts.agent_output
-    if expectations.output_contains or expectations.output_one_of:
+    if (
+        expectations.output_contains
+        or expectations.output_one_of
+        or any(not f.path for f in expectations.semantic_fields)
+    ):
         if output is None:
             return TaskCompletionAssessment(
                 verdict=GradeVerdict.UNKNOWN,
@@ -183,6 +191,21 @@ def assess_task_completion(
             verdict=GradeVerdict.FAIL,
             summary="任务目标未全部满足",
             rationale="；".join(failures),
+            evidence_refs=tuple(evidence),
+        )
+    if expectations.semantic_fields and not business_only:
+        review = facts.semantic_review
+        if review is not None and facts.events:
+            evidence.append(
+                make_evidence_ref(
+                    EvidenceKind.SEMANTIC_REVIEW, review.review_id, facts.events[0].run_id
+                )
+            )
+        verdict, reason = semantic_verdict(case, facts)
+        return TaskCompletionAssessment(
+            verdict=verdict,
+            summary="已核对业务操作和文本事实",
+            rationale=reason,
             evidence_refs=tuple(evidence),
         )
     return TaskCompletionAssessment(

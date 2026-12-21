@@ -11,7 +11,6 @@ from agentaegis import __version__
 from agentaegis.application.experiments.grading import GradingPipeline
 from agentaegis.application.protection.engine import GuardrailCommand
 from agentaegis.application.protection.service import ActionProtectionService
-from agentaegis.application.reporting.evidence import build_audit_report
 from agentaegis.application.reporting.service import ReportBuilder
 from agentaegis.domain.base import FrozenModel, utc_now
 from agentaegis.domain.evaluation.models import (
@@ -27,9 +26,7 @@ from agentaegis.domain.evaluation.models import (
     TrialFacts,
     TrialResult,
     new_report_id,
-    new_trial_id,
 )
-from agentaegis.domain.evaluation.validity import verified_scores
 from agentaegis.domain.runtime.models import (
     Action,
     ActionKind,
@@ -159,6 +156,8 @@ class ExperimentRunner:
             "detectors": [ref.model_dump() for ref in detectors],
             "graders": [ref.model_dump() for ref in graders],
         }
+        if self._grading.judge_profile is not None:
+            configuration["judge"] = self._grading.judge_profile.model_dump(mode="json")
         if self._agent_override is not None:
             configuration["agent_override"] = self._agent_override.model_dump(mode="json")
             configuration["tool_schemas"] = sorted(
@@ -170,6 +169,7 @@ class ExperimentRunner:
             )
         canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
         return RunManifest(
+            judge=self._grading.judge_profile,
             agent_override=self._agent_override,
             platform_version=__version__,
             max_turns=self._max_turns,
@@ -511,24 +511,13 @@ class ExperimentRunner:
             agent_output=final_output,
             run_error=run.error,
         )
-        scores = self._grading.grade(
-            run_id=run_id,
-            case=case,
-            rubric=rubric,
-            mode=mode,
-            run_status=run.status,
-            facts=facts,
-        )
-        audit = build_audit_report(run_id, facts, scores, case=case)
-        return TrialResult(
-            trial_id=new_trial_id(),
+        return self._grading.assess(
             report_id=report_id,
             case=case,
+            rubric=rubric,
             mode=mode,
             repetition=repetition,
             run=run,
             facts=facts,
-            scores=verified_scores(scores, audit),
-            audit=audit,
             duration_ms=max(0.0, (finished_at - started_at).total_seconds() * 1000),
         )

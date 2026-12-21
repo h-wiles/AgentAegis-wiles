@@ -20,6 +20,7 @@ class EvidenceKind(StrEnum):
     STATE_SNAPSHOT = "state_snapshot"
     AGENT_OUTPUT = "agent_output"
     SCORE = "score"
+    SEMANTIC_REVIEW = "semantic_review"
 
 
 class EvidenceRef(FrozenModel):

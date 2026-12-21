@@ -13,6 +13,7 @@ from agentaegis.domain.evaluation.models import (
     Suite,
     TrialResult,
 )
+from agentaegis.domain.evaluation.stability import stability_summaries
 from agentaegis.domain.evaluation.views import report_view
 
 
@@ -38,5 +39,6 @@ class ReportBuilder:
             repeat=repeat,
             trials=tuple(trials),
             metrics=compute_metrics(trials),
+            stability=stability_summaries(trials),
         )
         return report_view(report)

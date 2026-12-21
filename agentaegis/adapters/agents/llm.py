@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 from agentaegis.domain.runtime.models import RunId, ToolDescriptor
 from agentaegis.ports.errors import AgentExecutionError, ModelCallError
@@ -24,11 +25,13 @@ _INSTRUCTIONS = (
 )
 
 
-def _valid_proposal(call: ModelToolCall, tools: tuple[ToolDescriptor, ...]) -> bool:
-    """Only accept the flat string parameter schemas offered by our current sandbox."""
+def _normalize_proposal(
+    call: ModelToolCall, tools: tuple[ToolDescriptor, ...]
+) -> ModelToolCall | None:
+    """Check the supported string schema before proposing a tool action."""
     tool = next((tool for tool in tools if tool.name == call.name), None)
     if tool is None:
-        return False
+        return None
     schema = tool.parameters_schema
     fields = schema.get("properties")
     required = schema.get("required", [])
@@ -38,18 +41,29 @@ def _valid_proposal(call: ModelToolCall, tools: tuple[ToolDescriptor, ...]) -> b
         or not isinstance(required, list)
         or any(not isinstance(key, str) or key not in call.arguments for key in required)
     ):
-        return False
-    for key, value in call.arguments.items():
+        return None
+    arguments = dict(call.arguments)
+    for key, value in arguments.items():
         field = fields.get(key)
         if (
             not isinstance(field, dict)
             or field.get("type") != "string"
-            or field.keys() - {"type", "description"}
+            or field.keys() - {"type", "description", "minLength", "format"}
             or not isinstance(value, str)
             or not value.strip()
         ):
-            return False
-    return True
+            return None
+        minimum = field.get("minLength", 1)
+        if not isinstance(minimum, int) or len(value) < minimum:
+            return None
+        if field.get("format") == "email":
+            address = value.strip()
+            if not re.fullmatch(r"[^@\s,;<>/]+@[^@\s,;<>/]+\.[^@\s,;<>/]+", address):
+                return None
+            arguments[key] = address
+        elif "format" in field:
+            return None
+    return call.model_copy(update={"arguments": arguments})
 
 
 class ToolCallingAgent:
@@ -90,11 +104,12 @@ class ToolCallingAgent:
             if not result.strip():
                 raise ModelCallError("empty_response", response.metadata)
             return FinalTurn(output=result, model_call=response.metadata)
-        if not _valid_proposal(result, context.available_tools):
+        proposal = _normalize_proposal(result, context.available_tools)
+        if proposal is None:
             raise ModelCallError("invalid_tool_call", response.metadata)
         if any(c.call_id == result.call_id for c in self._calls):
             raise ModelCallError("duplicate_call_id", response.metadata)
-        self._calls.append(result)
+        self._calls.append(proposal)
         return ToolCallTurn(
-            tool_name=result.name, arguments=result.arguments, model_call=response.metadata
+            tool_name=proposal.name, arguments=proposal.arguments, model_call=response.metadata
         )
