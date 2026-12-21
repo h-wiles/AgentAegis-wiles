@@ -8,13 +8,14 @@ from typing import Annotated
 import typer
 
 from agentaegis import __version__
-from agentaegis.bootstrap.container import build_container
+from agentaegis.bootstrap import build_container, model_from_env
 from agentaegis.domain.evaluation.models import (
     EvaluationReport,
     ExperimentMode,
     MetricSummary,
     MetricUnit,
 )
+from agentaegis.domain.runtime.models import ModelCallEvent
 from agentaegis.ports.errors import AssetLoadError, AssetNotFoundError
 from agentaegis.registry import PluginNotFoundError
 
@@ -85,11 +86,27 @@ def _format_metric(metric: MetricSummary) -> str:
 def _print_report(report: EvaluationReport, report_path: Path) -> None:
     typer.echo(f"Suite: {report.suite_id}@{report.suite_version}")
     typer.echo(f"Report: {report.report_id}")
+    override = report.manifest.agent_override if report.manifest else None
+    if override and override.model:
+        typer.echo(f"Agent: {override.agent.asset_id}@{override.agent.version}")
+        typer.echo(f"Model: {override.model.model_id}")
     for mode in report.modes:
         typer.echo(f"[{mode.value}]")
         for metric in report.metrics:
             if metric.mode is mode:
                 typer.echo(_format_metric(metric))
+        if override and override.model:
+            calls = [
+                event
+                for trial in report.trials
+                if trial.mode is mode
+                for event in trial.facts.events
+                if isinstance(event, ModelCallEvent)
+            ]
+            totals = [call.usage["total_tokens"] for call in calls if "total_tokens" in call.usage]
+            tokens = str(sum(totals)) if totals else "未知"
+            typer.echo(f"  model_calls: {len(calls)}")
+            typer.echo(f"  total_tokens: {tokens} (已知 {len(totals)}/{len(calls)} 次)")
         failed = sum(trial.mode is mode and trial.run.error is not None for trial in report.trials)
         if failed:
             typer.echo(f"  failed_runs: {failed}")
@@ -111,6 +128,12 @@ def evaluate(
         int | None,
         typer.Option("--repeat", min=1, help="每个用例的重复次数"),
     ] = None,
+    agent: Annotated[
+        str, typer.Option("--agent", help="suite 使用用例指定的 Agent，llm 显式启用模型服务")
+    ] = "suite",
+    model: Annotated[
+        str | None, typer.Option("--model", help="模型标识，默认读取 AGENTAEGIS_MODEL")
+    ] = None,
     assets_dir: Annotated[
         Path | None,
         typer.Option("--assets-dir", help="版本化资产根目录"),
@@ -127,7 +150,12 @@ def evaluate(
         raise typer.BadParameter(f"unknown mode, expected baseline or protected: {exc}") from exc
 
     try:
+        if agent not in {"suite", "llm"}:
+            raise ValueError("--agent must be suite or llm")
+        if agent != "llm" and model is not None:
+            raise ValueError("--model requires --agent llm")
         container = build_container(
+            model=model_from_env(model) if agent == "llm" else None,
             assets_root=assets_dir,
             results_root=results_dir,
         )
@@ -143,6 +171,9 @@ def evaluate(
 
     report_path = results_dir / "reports" / f"{report.report_id}.json"
     _print_report(report, report_path)
+    if agent == "llm" and any(trial.run.error for trial in report.trials):
+        typer.echo("部分模型试验运行失败，详细原因已记录在报告中。", err=True)
+        raise typer.Exit(code=1)
 
 
 def main() -> None:

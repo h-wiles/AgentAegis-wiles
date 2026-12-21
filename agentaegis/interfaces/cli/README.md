@@ -9,8 +9,9 @@ CLI 使用 Typer，仅负责解析参数、调用应用用例和展示结果，�
 - `agentaegis --version` 查看版本。
 - `agentaegis serve [--host HOST] [--port PORT] [--reload]` 启动 FastAPI。
 - `agentaegis evaluate --suite email_mvp --suite-version 4` 运行隔离评测并保存 JSON 报告，可重复 `--mode baseline|protected` 和 `--repeat N`。默认 v4 包含执行效率评分、公共预算与业务记录关联核验。v1、v2、v3 仍可显式加载。
+- `agentaegis evaluate --agent llm --mode protected` 通过已配置的模型服务运行防护试验，`--model` 可覆盖环境变量中的模型标识。默认 `--agent suite` 使用用例指定的 Agent。
 
-命令返回码用于区分成功与资产、插件或配置错误；评测报告位于 `results/reports/<report_id>.json`。
+评测报告位于 `results/reports/<report_id>.json`。模型模式在存在运行失败时保存报告并返回 1。资产、插件或配置错误返回 2。详见[模型配置与验收](../../../docs/DEVELOPMENT.md#模型驱动评测)。
 
 ## 计划评测流程
 

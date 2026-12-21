@@ -238,10 +238,21 @@ class InputEvent(EventBase):
     content: str
 
 
+class ModelProfile(FrozenModel):
+    """Public settings of a model deployment. No endpoint or credentials."""
+
+    provider: str = Field(min_length=1)
+    model_id: str = Field(min_length=1, max_length=256)
+    endpoint_digest: str
+    timeout_seconds: float = Field(gt=0, allow_inf_nan=False)
+    max_completion_tokens: int = Field(gt=0)
+
+
 class ModelCallEvent(EventBase):
     kind: Literal[EventKind.MODEL_CALL] = EventKind.MODEL_CALL
     model_id: str
     model_version: str | None = None
+    duration_ms: float | None = Field(default=None, ge=0)
     input_summary: str
     output_summary: str
     usage: dict[str, int | float] = Field(default_factory=dict)

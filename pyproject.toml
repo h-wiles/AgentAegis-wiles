@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentaegis"
-version = "0.1.2"
+version = "0.2.0"
 description = "Security protection, evaluation, and audit platform for LLM agents"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1",
+    "httpx>=0.27,<1",
     "pydantic>=2.9,<3",
     "pyyaml>=6,<7",
     "typer>=0.12,<1",
@@ -18,7 +19,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "httpx>=0.27,<1",
     "mypy>=1.11,<2",
     "pytest>=8,<10",
     "ruff>=0.8,<1",

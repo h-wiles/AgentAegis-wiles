@@ -27,6 +27,7 @@ from agentaegis.domain.evaluation.metrics import (
 )
 from agentaegis.domain.evaluation.models import (
     ActionPattern,
+    AgentOverride,
     AssertionOperator,
     AssetRef,
     Case,
@@ -57,6 +58,7 @@ from agentaegis.domain.evaluation.task_completion import (
 __all__ = [
     "ActionLabel",
     "ActionPattern",
+    "AgentOverride",
     "AssertionOperator",
     "AssetRef",
     "Case",

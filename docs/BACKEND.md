@@ -9,9 +9,9 @@
 | 位置 | 职责 |
 | --- | --- |
 | [`domain/`](../agentaegis/domain/README.md) | 不可变运行事实、安全策略与审批、评测规则、证据引用 |
-| [`ports/`](../agentaegis/ports/README.md) | Agent、工具网关、沙箱、检测器、评分器和存储的协议 |
+| [`ports/`](../agentaegis/ports/README.md) | Agent、模型、工具网关、沙箱、检测器、评分器和存储的协议 |
 | [`application/`](../agentaegis/application/README.md) | 防护编排、检测聚合、隔离试验、独立评分、审计与报告 |
-| [`adapters/`](../agentaegis/adapters/README.md) | 模拟邮件 Agent、内存沙箱、受控网关、YAML 资产和 JSON 报告 |
+| [`adapters/`](../agentaegis/adapters/README.md) | 模拟邮件 Agent、模型驱动的 Agent、Chat Completions 客户端、内存沙箱、受控网关、YAML 资产和 JSON 报告 |
 | [`plugins/`](../agentaegis/plugins/README.md) | 提示注入检测、敏感数据检测和六维确定性评分器 |
 | [`bootstrap/`](../agentaegis/bootstrap/README.md) | 显式组合根，唯一选择具体适配器的位置 |
 | [`interfaces/`](../agentaegis/interfaces/README.md) | Typer CLI、FastAPI 健康检查和后续 SDK 入口 |

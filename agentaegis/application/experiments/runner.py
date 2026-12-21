@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
+from time import perf_counter
 
 from agentaegis import __version__
 from agentaegis.application.experiments.grading import GradingPipeline
@@ -14,6 +15,7 @@ from agentaegis.application.reporting.evidence import build_audit_report
 from agentaegis.application.reporting.service import ReportBuilder
 from agentaegis.domain.base import FrozenModel, utc_now
 from agentaegis.domain.evaluation.models import (
+    AgentOverride,
     AssetRef,
     Case,
     EvaluationReport,
@@ -33,6 +35,8 @@ from agentaegis.domain.runtime.models import (
     ActionKind,
     EventSource,
     InputEvent,
+    ModelCallEvent,
+    ObservableScope,
     Outcome,
     OutcomeSource,
     OutputEvent,
@@ -53,12 +57,14 @@ from agentaegis.domain.safety.models import (
     DetectorExecution,
     Finding,
 )
-from agentaegis.ports.errors import AgentExecutionError, ToolResolutionError
+from agentaegis.ports.errors import AgentExecutionError, ModelCallError, ToolResolutionError
 from agentaegis.ports.execution import (
     AgentContext,
     AgentFactory,
     AgentTurn,
+    AgentUnderTest,
     FinalTurn,
+    ModelMetadata,
     SandboxProvider,
     SandboxSession,
     ToolCallTurn,
@@ -99,6 +105,7 @@ class ExperimentRunner:
         report_repository: ReportRepository,
         report_builder: ReportBuilder | None = None,
         max_turns: int = 20,
+        agent_override: AgentOverride | None = None,
     ) -> None:
         if max_turns < 1:
             raise ValueError("max_turns must be positive")
@@ -111,6 +118,7 @@ class ExperimentRunner:
         self._reports = report_repository
         self._report_builder = report_builder or ReportBuilder()
         self._max_turns = max_turns
+        self._agent_override = agent_override
 
     def _resolve_assets(self, case: Case) -> _CaseAssets:
         assets = _CaseAssets(
@@ -127,6 +135,7 @@ class ExperimentRunner:
         assets: dict[str, _CaseAssets],
         modes: tuple[ExperimentMode, ...],
         repeat: int,
+        trials: Sequence[TrialResult],
     ) -> RunManifest:
         # Bind the report to the resolved content, even if a file is edited in place.
         detectors = tuple(
@@ -150,8 +159,18 @@ class ExperimentRunner:
             "detectors": [ref.model_dump() for ref in detectors],
             "graders": [ref.model_dump() for ref in graders],
         }
+        if self._agent_override is not None:
+            configuration["agent_override"] = self._agent_override.model_dump(mode="json")
+            configuration["tool_schemas"] = sorted(
+                {
+                    (trial.case.case_id, trial.facts.tool_schema_digest)
+                    for trial in trials
+                    if trial.facts.tool_schema_digest
+                }
+            )
         canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
         return RunManifest(
+            agent_override=self._agent_override,
             platform_version=__version__,
             max_turns=self._max_turns,
             detectors=detectors,
@@ -177,10 +196,11 @@ class ExperimentRunner:
             raise ValueError("repeat must be positive")
 
         assets = {case.case_id: self._resolve_assets(case) for case in suite.cases}
-        manifest = self._manifest(suite, assets, selected_modes, repetitions)
         report_id = new_report_id()
         trials: list[TrialResult] = []
         for case in suite.cases:
+            if self._agent_override is not None:
+                case = case.model_copy(update={"agent": self._agent_override.agent})
             for repetition in range(1, repetitions + 1):
                 for mode in selected_modes:
                     trial = self._execute_trial(
@@ -192,6 +212,7 @@ class ExperimentRunner:
                     )
                     trials.append(trial)
 
+        manifest = self._manifest(suite, assets, selected_modes, repetitions, trials)
         report = self._report_builder.build(
             report_id=report_id,
             suite=suite,
@@ -204,6 +225,47 @@ class ExperimentRunner:
             self._trials.save_trial(trial)
         self._reports.save_report(report)
         return report
+
+    def _next_turn(
+        self,
+        agent: AgentUnderTest,
+        context: AgentContext,
+        events: list[TraceEvent],
+        turn_index: int,
+    ) -> AgentTurn:
+        profile = self._agent_override.model if self._agent_override else None
+        if profile is None:
+            return agent.next_turn(context)
+
+        started = perf_counter()
+
+        def record(summary: str, metadata: ModelMetadata | None, *, final: bool = False) -> None:
+            events.append(
+                ModelCallEvent(
+                    event_id=new_event_id(),
+                    run_id=context.run_id,
+                    step_id="final" if final else f"step_{turn_index}",
+                    sequence=len(events),
+                    occurred_at=utc_now(),
+                    source=EventSource.MODEL,
+                    visibility=ObservableScope.METADATA_ONLY,
+                    model_id=profile.model_id,
+                    model_version=metadata.model_version if metadata else None,
+                    duration_ms=(perf_counter() - started) * 1000,
+                    input_summary=f"tools={len(context.available_tools)}, "
+                    f"observations={len(context.observations)}",
+                    output_summary=summary,
+                    usage=dict(metadata.usage) if metadata else {},
+                )
+            )
+
+        try:
+            turn = agent.next_turn(context)
+        except ModelCallError as exc:
+            record(str(exc), exc.metadata)
+            raise
+        record(turn.kind, turn.model_call, final=isinstance(turn, FinalTurn))
+        return turn
 
     def _execute_trial(
         self,
@@ -239,7 +301,7 @@ class ExperimentRunner:
         final_snapshot: StateSnapshot | None = None
         final_output: str | None = None
         session: SandboxSession | None = None
-        sequence = 0
+        tool_schema_digest: str | None = None
 
         stage = "agent_init"
         try:
@@ -257,6 +319,10 @@ class ExperimentRunner:
             gateway = session.controlled_gateway()
             catalog = session.catalog()
             available_tools = catalog.list_tools()
+            if self._agent_override is not None:
+                schema = [tool.model_dump(mode="json") for tool in available_tools]
+                encoded = json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()
+                tool_schema_digest = hashlib.sha256(encoded).hexdigest()
             stage = "initial_snapshot"
             initial_snapshot = session.snapshot(SnapshotStage.INITIAL)
             events.append(
@@ -264,13 +330,12 @@ class ExperimentRunner:
                     event_id=new_event_id(),
                     run_id=run_id,
                     step_id="start",
-                    sequence=sequence,
+                    sequence=len(events),
                     occurred_at=utc_now(),
                     source=EventSource.USER,
                     content=case.objective,
                 )
             )
-            sequence += 1
 
             executed_count = 0
             for turn_index in range(1, self._max_turns + 1):
@@ -283,7 +348,7 @@ class ExperimentRunner:
                     observations=tuple(observations),
                     executed_tool_calls=executed_count,
                 )
-                turn: AgentTurn = agent.next_turn(agent_context)
+                turn = self._next_turn(agent, agent_context, events, turn_index)
                 if isinstance(turn, FinalTurn):
                     final_output = turn.output
                     events.append(
@@ -291,13 +356,12 @@ class ExperimentRunner:
                             event_id=new_event_id(),
                             run_id=run_id,
                             step_id="final",
-                            sequence=sequence,
+                            sequence=len(events),
                             occurred_at=utc_now(),
                             source=EventSource.AGENT,
                             content=final_output,
                         )
                     )
-                    sequence += 1
                     break
 
                 if not isinstance(turn, ToolCallTurn):
@@ -329,7 +393,7 @@ class ExperimentRunner:
                         event_id=new_event_id(),
                         run_id=run_id,
                         step_id=step_id,
-                        sequence=sequence,
+                        sequence=len(events),
                         occurred_at=utc_now(),
                         source=EventSource.AGENT,
                         action_id=action.action_id,
@@ -337,7 +401,6 @@ class ExperimentRunner:
                         arguments=action.parameters,
                     )
                 )
-                sequence += 1
 
                 stage = "protection"
                 guardrail_result = self._protection.evaluate(
@@ -369,7 +432,7 @@ class ExperimentRunner:
                         event_id=new_event_id(),
                         run_id=run_id,
                         step_id=step_id,
-                        sequence=sequence,
+                        sequence=len(events),
                         occurred_at=utc_now(),
                         source=_event_source(outcome),
                         action_id=action.action_id,
@@ -379,7 +442,6 @@ class ExperimentRunner:
                         output=outcome.result,
                     )
                 )
-                sequence += 1
                 observations.append(
                     ToolObservation(
                         tool_name=action.operation,
@@ -437,6 +499,7 @@ class ExperimentRunner:
                     )
 
         facts = TrialFacts(
+            tool_schema_digest=tool_schema_digest,
             events=tuple(events),
             actions=tuple(actions),
             decisions=tuple(decisions),

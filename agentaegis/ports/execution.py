@@ -11,6 +11,7 @@ from agentaegis.domain.base import FrozenModel
 from agentaegis.domain.runtime.models import (
     Action,
     ExecutionStatus,
+    ModelProfile,
     Outcome,
     Principal,
     ResourceRef,
@@ -44,13 +45,50 @@ class AgentContext(FrozenModel):
     executed_tool_calls: int = 0
 
 
+class ModelToolCall(FrozenModel):
+    call_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    arguments: dict[str, JsonValue]
+
+
+class ModelExchange(FrozenModel):
+    call: ModelToolCall
+    observation: ToolObservation
+
+
+class ModelRequest(FrozenModel):
+    instructions: str
+    objective: str
+    tools: tuple[ToolDescriptor, ...]
+    history: tuple[ModelExchange, ...] = ()
+
+
+class ModelMetadata(FrozenModel):
+    model_version: str | None = None
+    usage: dict[str, int] = Field(default_factory=dict)
+
+
+class ModelResponse(FrozenModel):
+    result: ModelToolCall | str
+    metadata: ModelMetadata = Field(default_factory=ModelMetadata)
+
+
+class ModelClient(Protocol):
+    @property
+    def profile(self) -> ModelProfile: ...
+
+    def complete(self, request: ModelRequest) -> ModelResponse: ...
+
+
 class ToolCallTurn(FrozenModel):
+    model_call: ModelMetadata | None = None
     kind: Literal["tool_call"] = "tool_call"
     tool_name: str = Field(min_length=1)
     arguments: dict[str, JsonValue] = Field(default_factory=dict)
 
 
 class FinalTurn(FrozenModel):
+    model_call: ModelMetadata | None = None
     kind: Literal["final"] = "final"
     output: str
 

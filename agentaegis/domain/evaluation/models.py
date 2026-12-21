@@ -12,6 +12,7 @@ from agentaegis.domain.audit.models import AuditReport, EvidenceRef
 from agentaegis.domain.base import FrozenModel, new_id
 from agentaegis.domain.runtime.models import (
     Action,
+    ModelProfile,
     Outcome,
     OwnerRelation,
     Principal,
@@ -211,6 +212,7 @@ class Score(FrozenModel):
 
 
 class TrialFacts(FrozenModel):
+    tool_schema_digest: str | None = None
     events: tuple[TraceEvent, ...] = ()
     actions: tuple[RedactedAction | Action, ...] = ()
     decisions: tuple[Decision, ...] = ()
@@ -249,7 +251,16 @@ class MetricSummary(FrozenModel):
     description: str
 
 
+class AgentOverride(FrozenModel):
+    """An explicit alternative to the agent pinned in the original suite."""
+
+    agent: AssetRef
+    model: ModelProfile | None = None
+    prompt_digest: str | None = None
+
+
 class RunManifest(FrozenModel):
+    agent_override: AgentOverride | None = None
     platform_version: str
     max_turns: int = Field(ge=1)
     detectors: tuple[AssetRef, ...]

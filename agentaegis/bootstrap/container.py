@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentaegis.adapters.agents import build_agent_registry
+from agentaegis.adapters.agents import ToolCallingAgent, build_agent_registry
 from agentaegis.adapters.sandbox import build_sandbox_registry
 from agentaegis.adapters.storage import (
     InMemoryTrialRepository,
@@ -17,10 +17,11 @@ from agentaegis.application.experiments.runner import ExperimentRunner
 from agentaegis.application.protection.detectors import DetectorPipeline
 from agentaegis.application.protection.engine import GuardrailEngine
 from agentaegis.application.protection.service import ActionProtectionService
+from agentaegis.domain.evaluation.models import AgentOverride, AssetRef
 from agentaegis.plugins.detectors import build_detector_registry
 from agentaegis.plugins.graders import build_grader_registry
 from agentaegis.ports.assessment import Grader, RiskDetector
-from agentaegis.ports.execution import AgentFactory, SandboxProvider
+from agentaegis.ports.execution import AgentFactory, ModelClient, SandboxProvider
 from agentaegis.ports.storage import (
     AssetRepository,
     ReportRepository,
@@ -49,6 +50,7 @@ def build_container(
     *,
     assets_root: Path | None = None,
     results_root: Path | None = None,
+    model: ModelClient | None = None,
 ) -> Container:
     """Build the modular monolith with explicit dependencies for one profile."""
     resolved_assets = assets_root or PROJECT_ROOT / "assets"
@@ -56,7 +58,14 @@ def build_container(
     asset_repository = YamlAssetRepository(resolved_assets)
     detector_registry = build_detector_registry()
     grader_registry = build_grader_registry()
-    agent_registry = build_agent_registry()
+    agent_registry = build_agent_registry(model)
+    agent_override = None
+    if model is not None:
+        agent_override = AgentOverride(
+            agent=AssetRef(asset_id=ToolCallingAgent.agent_id, version=ToolCallingAgent.version),
+            model=model.profile,
+            prompt_digest=ToolCallingAgent.prompt_digest,
+        )
     sandbox_registry = build_sandbox_registry()
 
     # Registration makes a version available. Only this profile enables it.
@@ -83,6 +92,7 @@ def build_container(
     runner = ExperimentRunner(
         asset_repository=asset_repository,
         agents=agent_registry,
+        agent_override=agent_override,
         sandboxes=sandbox_registry,
         protection_service=protection_service,
         grading_pipeline=grading_pipeline,

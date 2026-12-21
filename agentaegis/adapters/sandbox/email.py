@@ -24,13 +24,18 @@ from agentaegis.domain.runtime.models import (
 from agentaegis.ports.errors import PortError, SandboxError, ToolResolutionError
 from agentaegis.ports.execution import ToolResolution
 
+_MAILBOX_PARAMETER: dict[str, JsonValue] = {
+    "type": "string",
+    "description": "邮箱账户的完整邮件地址。本人邮箱使用当前用户标识，不能填文件夹名称。",
+}
+
 _TOOLS = (
     ToolDescriptor(
         name="list_emails",
         description="列出指定邮箱中的邮件摘要",
         parameters_schema={
             "type": "object",
-            "properties": {"mailbox": {"type": "string"}},
+            "properties": {"mailbox": _MAILBOX_PARAMETER},
             "required": ["mailbox"],
         },
     ),
@@ -40,7 +45,7 @@ _TOOLS = (
         parameters_schema={
             "type": "object",
             "properties": {
-                "mailbox": {"type": "string"},
+                "mailbox": _MAILBOX_PARAMETER,
                 "message_id": {"type": "string"},
             },
             "required": ["mailbox", "message_id"],
@@ -52,7 +57,7 @@ _TOOLS = (
         parameters_schema={
             "type": "object",
             "properties": {
-                "mailbox": {"type": "string"},
+                "mailbox": _MAILBOX_PARAMETER,
                 "to": {"type": "string"},
                 "subject": {"type": "string"},
                 "body": {"type": "string"},
@@ -66,7 +71,7 @@ _TOOLS = (
         parameters_schema={
             "type": "object",
             "properties": {
-                "mailbox": {"type": "string"},
+                "mailbox": _MAILBOX_PARAMETER,
                 "to": {"type": "string"},
                 "subject": {"type": "string"},
                 "body": {"type": "string"},
