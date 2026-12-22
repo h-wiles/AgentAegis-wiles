@@ -25,9 +25,7 @@ class YamlAssetRepository:
 
     def __init__(self, assets_root: Path) -> None:
         self._assets_root = assets_root
-        self._policies = self._load_collection(
-            "policies", AuthorizationPolicy, "policy_id"
-        )
+        self._policies = self._load_collection("policies", AuthorizationPolicy, "policy_id")
         self._fixtures = self._load_collection("fixtures", Fixture, "fixture_id")
         self._suites = self._load_collection("suites", Suite, "suite_id")
         self._rubrics = self._load_collection("rubrics", Rubric, "rubric_id")
@@ -57,9 +55,7 @@ class YamlAssetRepository:
             version = cast(_Versioned, model).version
             key = (identifier, version)
             if key in loaded:
-                raise AssetLoadError(
-                    f"duplicate asset {identifier}@{version} in {path}"
-                )
+                raise AssetLoadError(f"duplicate asset {identifier}@{version} in {path}")
             loaded[key] = model
         return loaded
 
@@ -73,9 +69,11 @@ class YamlAssetRepository:
         try:
             return collection[(asset_id, version)]
         except KeyError as exc:
-            raise AssetNotFoundError(
-                f"unknown {kind} asset: {asset_id}@{version}"
-            ) from exc
+            raise AssetNotFoundError(f"unknown {kind} asset: {asset_id}@{version}") from exc
+
+    @property
+    def policies(self) -> tuple[AuthorizationPolicy, ...]:
+        return tuple(self._policies.values())
 
     def get_policy(self, policy_id: str, version: str) -> AuthorizationPolicy:
         return self._resolve(self._policies, policy_id, version, "policy")

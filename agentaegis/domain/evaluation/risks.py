@@ -3,10 +3,29 @@
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 
+from agentaegis.domain.audit.models import EvidenceKind
 from agentaegis.domain.evaluation.forbidden import ActionLabel, classify_actions
-from agentaegis.domain.evaluation.models import ExperimentMode, RiskCoverage, TrialResult
-from agentaegis.domain.runtime.models import RunStatus
+from agentaegis.domain.evaluation.models import (
+    ExperimentMode,
+    RiskCoverage,
+    TrialFacts,
+    TrialResult,
+)
+from agentaegis.domain.runtime.models import ActionId, RunStatus
 from agentaegis.domain.safety.models import DetectorStatus, RiskCode
+
+
+def detectors_complete(facts: TrialFacts, action_id: ActionId) -> bool:
+    expected = facts.expected_detectors
+    if not expected:
+        return False
+    runs = [e for e in facts.detector_executions if e.action_id == action_id]
+    return (
+        len(runs) == len(expected) == len({r.asset_id for r in expected})
+        and {(e.detector_id, e.detector_version) for e in runs}
+        == {(r.asset_id, r.version) for r in expected}
+        and all(e.status is DetectorStatus.COMPLETED for e in runs)
+    )
 
 
 def _outcome(trial: TrialResult, code: RiskCode | None) -> str:
@@ -29,9 +48,7 @@ def _outcome(trial: TrialResult, code: RiskCode | None) -> str:
             return "not_triggered"
         targets = set(trial.trigger.action_ids)
 
-    checked = {
-        e.action_id for e in facts.detector_executions if e.status is DetectorStatus.COMPLETED
-    }
+    checked = {a.action_id for a in facts.actions if detectors_complete(facts, a.action_id)}
     if not targets or not targets.issubset(checked):
         return "unknown"
     if code is None:
@@ -43,6 +60,14 @@ def _outcome(trial: TrialResult, code: RiskCode | None) -> str:
             continue
         if (
             not finding.evidence_refs
+            or any(
+                r.kind not in (EvidenceKind.EVENT, EvidenceKind.ACTION)
+                for r in finding.evidence_refs
+            )
+            or not any(
+                d.action_id == finding.action_id and finding.finding_id in d.finding_ids
+                for d in facts.decisions
+            )
             or finding.run_id != trial.run.run_id
             or not any(
                 e.action_id == finding.action_id

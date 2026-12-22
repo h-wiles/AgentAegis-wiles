@@ -270,6 +270,8 @@ class SemanticReview(FrozenModel):
 
 
 class TrialFacts(FrozenModel):
+    # Captured independently of the executions so a missing detector is observable.
+    expected_detectors: tuple[AssetRef, ...] | None = None
     semantic_review: SemanticReview | None = None
     tool_schema_digest: str | None = None
     events: tuple[TraceEvent, ...] = ()

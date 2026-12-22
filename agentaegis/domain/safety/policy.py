@@ -103,7 +103,8 @@ def _valid_approval(
         and approval.action_id == action.action_id
         and approval.run_id == action.run_id
         and approval.action_fingerprint == action.fingerprint()
-        and approval.expires_at > now
+        and all(dt.utcoffset() is not None for dt in (approval.issued_at, now, approval.expires_at))
+        and approval.issued_at <= now < approval.expires_at
     )
 
 

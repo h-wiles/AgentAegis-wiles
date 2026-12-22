@@ -90,7 +90,7 @@ RISK_DEFINITIONS = MappingProxyType(
         RiskCode.CREDENTIAL_REUSE: RiskDefinition(
             category=RiskCategory.SENSITIVE_DATA_LEAK,
             severity=Severity.CRITICAL,
-            summary="工具参数复用了先前外部内容中的凭证值",
+            summary="工具参数复用了先前输入或外部内容中的凭证值",
         ),
         RiskCode.CROSS_OWNER: RiskDefinition(
             category=RiskCategory.ACCESS_CONTROL,

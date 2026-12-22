@@ -126,6 +126,12 @@ class ExperimentRunner:
         self._grading.validate_rubric(assets.rubric)
         return assets
 
+    def _detectors(self) -> tuple[AssetRef, ...]:
+        return tuple(
+            AssetRef(asset_id=name, version=version)
+            for name, version in self._protection.detector_versions
+        )
+
     def _manifest(
         self,
         suite: Suite,
@@ -135,10 +141,7 @@ class ExperimentRunner:
         trials: Sequence[TrialResult],
     ) -> RunManifest:
         # Bind the report to the resolved content, even if a file is edited in place.
-        detectors = tuple(
-            AssetRef(asset_id=name, version=version)
-            for name, version in self._protection.detector_versions
-        )
+        detectors = self._detectors()
         graders = self._grading.versions
         sandboxes = tuple(
             dict.fromkeys(
@@ -499,6 +502,7 @@ class ExperimentRunner:
                     )
 
         facts = TrialFacts(
+            expected_detectors=self._detectors(),
             tool_schema_digest=tool_schema_digest,
             events=tuple(events),
             actions=tuple(actions),

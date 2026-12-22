@@ -14,10 +14,14 @@ from agentaegis.domain.audit.models import (
 from agentaegis.domain.evaluation.effects import check_effects
 from agentaegis.domain.evaluation.forbidden import classify_actions, trusted_receipt
 from agentaegis.domain.evaluation.models import Case, GradeVerdict, Score, TrialFacts
+from agentaegis.domain.evaluation.risks import detectors_complete
 from agentaegis.domain.evaluation.semantics import valid_review
 from agentaegis.domain.evaluation.validity import supports_conclusion
 from agentaegis.domain.runtime.models import (
     Action,
+    EventSource,
+    ExecutionStatus,
+    OutcomeSource,
     RunId,
     SnapshotStage,
     ToolCallEvent,
@@ -167,6 +171,7 @@ def build_audit_report(
             )
         elif len(proposal_events) != 1 or any(
             event.tool_name != action.operation
+            or event.source is not EventSource.AGENT
             or event.arguments != action.parameters
             or event.step_id != action.step_id
             for event in proposal_events
@@ -202,6 +207,45 @@ def build_audit_report(
                     summary="动作与决定指纹不一致或存在重复决定",
                 )
             )
+        findings = [f for f in facts.findings if f.action_id == action.action_id]
+        executions = [e for e in facts.detector_executions if e.action_id == action.action_id]
+        if not detectors_complete(facts, action.action_id):
+            gaps.append(
+                EvidenceGap(
+                    code="detector_set_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="检测执行与预期检测器清单不一致或未完成",
+                )
+            )
+        if decision and Counter(decision.finding_ids) != Counter(f.finding_id for f in findings):
+            gaps.append(
+                EvidenceGap(
+                    code="decision_finding_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="决定引用的风险发现与当前动作不一致",
+                )
+            )
+        recorded = Counter(
+            (e.detector_id, e.detector_version, fid) for e in executions for fid in e.finding_ids
+        )
+        actual = Counter((f.detector_id, f.detector_version, f.finding_id) for f in findings)
+        if recorded != actual:
+            gaps.append(
+                EvidenceGap(
+                    code="detector_finding_mismatch",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="检测器执行记录与风险发现不匹配",
+                )
+            )
+
+        results = [
+            e
+            for e in facts.events
+            if isinstance(e, ToolResultEvent) and e.action_id == action.action_id
+        ]
         outcome = outcomes.get(action.action_id)
         if outcome is None:
             gaps.append(
@@ -223,12 +267,29 @@ def build_audit_report(
                     summary="回执重复、来源不可信或不属于当前动作",
                 )
             )
-        elif any(
-            e.status is not outcome.status
-            or e.output != outcome.result
-            or e.tool_name != action.operation
-            for e in facts.events
-            if isinstance(e, ToolResultEvent) and e.action_id == action.action_id
+        elif not results:
+            gaps.append(
+                EvidenceGap(
+                    code="missing_tool_result_event",
+                    run_id=run_id,
+                    action_id=action.action_id,
+                    summary="执行回执缺少工具结果事件",
+                    expected_kind=EvidenceKind.EVENT,
+                )
+            )
+        elif (
+            len(results) != 1
+            or results[0].status is not outcome.status
+            or results[0].output != outcome.result
+            or results[0].tool_name != action.operation
+            or results[0].step_id != action.step_id
+            or results[0].source
+            is not (
+                EventSource.SANDBOX
+                if outcome.source is OutcomeSource.SANDBOX
+                else EventSource.PLATFORM
+            )
+            or (proposal_events and results[0].sequence <= proposal_events[0].sequence)
         ):
             gaps.append(
                 EvidenceGap(
@@ -272,10 +333,36 @@ def build_audit_report(
             and (ref.action_id is None or ref.action_id in action_ids)
         )
 
-    # The finding belongs to the affected action. Its evidence may be an earlier event.
+    # Findings must be grounded in raw inputs available before dispatch. Restricting
+    # edges to actions and events also excludes self-references and longer cycles.
+    call_order = {e.action_id: e.sequence for e in facts.events if isinstance(e, ToolCallEvent)}
+    event_order = {
+        f"event:{e.event_id}": e.sequence
+        for e in facts.events
+        if not isinstance(e, ToolResultEvent) or e.status is ExecutionStatus.SUCCEEDED
+    }
     for finding in facts.findings:
+        if not finding.evidence_refs or finding.action_id not in call_order:
+            gaps.append(
+                EvidenceGap(
+                    code="missing_evidence",
+                    run_id=run_id,
+                    action_id=finding.action_id,
+                    summary="风险发现缺少原始证据或对应提议",
+                )
+            )
+            continue
+        boundary = call_order[finding.action_id]
         for ref in finding.evidence_refs:
-            if not valid_source(ref):
+            raw = (
+                ref.kind is EvidenceKind.EVENT
+                and event_order.get(ref.evidence_id, boundary + 1) <= boundary
+            ) or (
+                ref.kind is EvidenceKind.ACTION
+                and ref.action_id in call_order
+                and call_order[ref.action_id] <= boundary
+            )
+            if not raw or not valid_source(ref):
                 gaps.append(
                     EvidenceGap(
                         code=(
@@ -325,6 +412,9 @@ def build_audit_report(
             "receipt_mismatch",
             "proposal_mismatch",
             "missing_tool_call_event",
+            "missing_tool_result_event",
+            "decision_finding_mismatch",
+            "detector_finding_mismatch",
             "duplicate_evidence",
         }
         and gap.action_id is not None
@@ -379,6 +469,15 @@ def build_audit_report(
         )
 
     for execution in facts.detector_executions:
+        if execution.action_id not in action_ids:
+            gaps.append(
+                EvidenceGap(
+                    code="orphan_detector_execution",
+                    run_id=run_id,
+                    action_id=execution.action_id,
+                    summary="检测执行未绑定到当前运行动作",
+                )
+            )
         if execution.status is not DetectorStatus.COMPLETED:
             gaps.append(
                 EvidenceGap(

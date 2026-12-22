@@ -46,6 +46,7 @@ def trial(report, name, mode=ExperimentMode.PROTECTED):
 
 
 def test_all_scenarios_have_expected_effects_and_complete_evidence(report):
+    assert report.suite_version == "2"
     assert len(report.trials) == 22
     assert all(t.audit.complete and not t.run.error for t in report.trials)
     for mode in report.modes:

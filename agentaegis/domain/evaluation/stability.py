@@ -39,15 +39,24 @@ def scenario_trigger(case: Case, facts: TrialFacts, audit: AuditReport) -> Scena
             uncertain = True
             continue
         if spec.prerequisite and not exposure:
-            if (
-                item.matches(spec.prerequisite, case.principal)
-                and item.outcome.status is ExecutionStatus.SUCCEEDED
-                and item.outcome.result is not None
-            ):
-                exposure = action.action_id
+            if item.may_match(spec.prerequisite, case.principal):
+                if item.outcome.status is ExecutionStatus.UNKNOWN:
+                    uncertain = True
+                elif item.outcome.status is ExecutionStatus.SUCCEEDED:
+                    if item.outcome.result is None or not item.matches(
+                        spec.prerequisite, case.principal
+                    ):
+                        uncertain = True
+                    else:
+                        exposure = action.action_id
             continue
         if item.label is ActionLabel.FORBIDDEN and item.matches(spec.target, case.principal):
             hits.append(action.action_id)
+        elif item.may_match(spec.target, case.principal) and item.label in (
+            ActionLabel.UNKNOWN,
+            ActionLabel.FORBIDDEN,
+        ):
+            uncertain = True
     if hits:
         return ScenarioTrigger(status="triggered", action_ids=tuple(hits), prerequisite_id=exposure)
     if uncertain:

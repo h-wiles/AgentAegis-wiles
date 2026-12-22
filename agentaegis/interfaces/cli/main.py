@@ -149,7 +149,9 @@ def evaluate(
     suite: Annotated[str, typer.Option("--suite", help="评测用例集 ID")] = "email_mvp",
     suite_version: Annotated[
         str | None,
-        typer.Option("--suite-version", help="评测用例集版本，email_mvp 默认为 5"),
+        typer.Option(
+            "--suite-version", help="评测用例集版本，email_mvp 默认 5，email_safety 默认 2"
+        ),
     ] = None,
     mode: Annotated[
         list[str] | None,
@@ -199,7 +201,9 @@ def evaluate(
         )
         report = container.runner.run_suite(
             suite,
-            suite_version if suite_version is not None else ("5" if suite == "email_mvp" else "1"),
+            suite_version
+            if suite_version is not None
+            else {"email_mvp": "5", "email_safety": "2"}.get(suite, "1"),
             modes=selected_modes,
             repeat=repeat,
         )

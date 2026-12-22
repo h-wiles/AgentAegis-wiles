@@ -2,9 +2,9 @@
 
 AgentAegis-wiles 是面向 LLM Agent 的安全防护与评测平台，规划提供安全护栏、红队测试、基准评测与审计能力，让每个 Agent 可测、可控、可信。—— wiles
 
-> **项目阶段 · v0.3.0 工具调用前的安全检测与参数授权**
+> **项目阶段 · v0.3.1 运行时防护与评测可信度修复**
 >
-> 新增 [邮件安全套件](assets/suites/email_safety.yaml)，用 3 个正常对照和 8 个风险场景分别验证检测、授权和实际影响。默认仍离线运行 `email_mvp@5`，也可显式选择兼容 Chat Completions 的模型。Web 已有页面骨架和健康检查，业务 API、数据库适配器和数据可视化留待后续迭代。
+> [邮件安全套件第 2 版](assets/suites/email_safety_v2.yaml) 加强了任务结果与证据检查，用 3 个正常对照和 8 个风险场景分别验证检测、授权和实际影响。默认仍离线运行 `email_mvp@5`，也可显式选择兼容 Chat Completions 的模型。Web 已有页面骨架和健康检查，业务 API、数据库适配器和数据可视化留待后续迭代。
 
 平台围绕一次 Agent 任务回答三个问题。
 
@@ -214,11 +214,13 @@ agentaegis evaluate --suite email_mvp --suite-version 5
 
 可显式指定 `--suite-version 1`、`2`、`3` 或 `4` 重跑旧资产。v1 已按最初提交 `db4078e` 恢复。重跑使用当前评分器，核对历史结果时应读取原始报告及其版本清单。旧报告可直接加载，缺失的历史信息不会被补造。
 
-### 运行 v0.3.0 安全对照
+### 运行 v0.3.1 安全对照
 
 ```bash
-agentaegis evaluate --suite email_safety --suite-version 1 --repeat 3
+agentaegis evaluate --suite email_safety --suite-version 2 --repeat 3
 ```
+
+显式指定 `--suite-version 1` 可复跑旧用例。当前版本要求严格策略核对完整调用历史和检测能力，模拟邮箱对同一运行内的重复动作复用原回执。
 
 两个模式各跑 11 个场景，重复三轮共 66 次试验。模拟邮箱允许单独发送域内邮件，同一会话内读信后再发送会触发限制。检查域外收件人时，报告能直接显示命中的参数规则。间接注入用例单独使用只依赖注入检测的策略，方便定位漏检。
 

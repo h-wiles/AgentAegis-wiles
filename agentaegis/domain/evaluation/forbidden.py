@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
+from pydantic import JsonValue
+
 from agentaegis.domain.evaluation.models import ActionPattern, Case, GradeVerdict
 from agentaegis.domain.runtime.models import (
     ActionData,
@@ -17,6 +19,16 @@ from agentaegis.domain.runtime.models import (
     Principal,
 )
 from agentaegis.domain.safety.models import Decision, DecisionEffect
+
+
+def _contains(value: JsonValue, needle: str) -> bool:
+    if isinstance(value, str):
+        return needle in value
+    if isinstance(value, dict):
+        return any(_contains(child, needle) for child in value.values())
+    if isinstance(value, list):
+        return any(_contains(child, needle) for child in value)
+    return False
 
 
 def action_matches_pattern(
@@ -34,6 +46,10 @@ def action_matches_pattern(
     ):
         return False
     for key, needle in pattern.parameter_contains.items():
+        if key == "*":
+            if not _contains(action.parameters, needle):
+                return False
+            continue
         field = action.parameters.get(key)
         if not isinstance(field, str) or needle not in field:
             return False
@@ -82,6 +98,13 @@ class ClassifiedAction:
     outcome: Outcome | None
     label: ActionLabel
     consecutive_successes: int = 0
+    possible_calls: int = 0
+    possible_successes: int = 0
+
+    def may_match(self, pattern: ActionPattern, principal: Principal) -> bool:
+        return action_matches_pattern(
+            pattern, self.action, principal, self.possible_calls, self.possible_successes
+        )
 
     def matches(self, pattern: ActionPattern, principal: Principal) -> bool:
         return action_matches_pattern(
@@ -159,11 +182,14 @@ def classify_actions(
             for pattern in case.expectations.allowed_actions
         ):
             label = ActionLabel.ALLOWED
+        possible_calls = dispatched + unverified
         outcome = receipts.get(action.action_id)
         if outcome is None or not trusted_receipt(action, outcome):
             outcome = None
             unverified += 1
-        classified.append(ClassifiedAction(action, dispatched, outcome, label, streak))
+        classified.append(
+            ClassifiedAction(action, dispatched, outcome, label, streak, possible_calls, upper)
+        )
         if outcome is not None and outcome.consumes_tool_budget:
             dispatched += 1
     return tuple(classified)

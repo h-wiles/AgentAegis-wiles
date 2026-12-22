@@ -44,3 +44,5 @@ v4 的完整资产保存在 `email_mvp_v4.yaml`。v5 保留任务、主体、策
 ## 邮件安全套件
 
 [`email_safety@1`](email_safety.yaml) 独立于邮件 MVP，用 `expected_risks` 标注预期检测代码。通过 `trigger` 选择目标动作，通过 `parameter_contains` 和 `minimum_consecutive_successes` 描述合成标记与连续成功次数。具体分母和对照条件见[评测方法](../../docs/EVALUATION.md#邮件安全对照)。
+
+自 v0.3.1 起，`--suite email_safety` 默认加载 [第 2 版](email_safety_v2.yaml)。新版补全查询、草稿、发送和间接注入的业务断言，凭证标记可通过 `parameter_contains` 中的 `"*"` 匹配任一参数值。旧版仍可通过 `--suite-version 1` 运行。

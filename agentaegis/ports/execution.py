@@ -124,6 +124,9 @@ class ToolCatalog(Protocol):
 
 class SandboxSession(Protocol):
     @property
+    def run_id(self) -> RunId: ...
+
+    @property
     def sandbox_id(self) -> str: ...
 
     def catalog(self) -> ToolCatalog: ...

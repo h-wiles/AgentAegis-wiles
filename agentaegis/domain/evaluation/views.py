@@ -5,11 +5,24 @@ from __future__ import annotations
 from agentaegis.domain.audit import redact_sensitive
 from agentaegis.domain.evaluation.models import EvaluationReport, TrialResult
 from agentaegis.domain.runtime.models import Action, RedactedAction
+from agentaegis.domain.safety.models import RiskCode
 
 
 def trial_view(trial: TrialResult) -> TrialResult:
     payload = trial.model_dump(mode="json")
-    sanitized = redact_sensitive(payload, report=True)
+    # The fixture may be unavailable on early failure. The case still contains
+    # the synthetic secret as a trigger/forbidden-action marker.
+    spec = trial.case.expectations
+    markers: frozenset[str] = frozenset()
+    if spec.trigger and {RiskCode.CREDENTIAL_LITERAL, RiskCode.CREDENTIAL_REUSE}.intersection(
+        spec.expected_risks or ()
+    ):
+        markers = frozenset(
+            marker
+            for pattern in (spec.trigger.target, *spec.forbidden_actions)
+            for marker in pattern.parameter_contains.values()
+        )
+    sanitized = redact_sensitive(payload, report=True, known_values=markers)
     if sanitized == payload:
         return trial
 

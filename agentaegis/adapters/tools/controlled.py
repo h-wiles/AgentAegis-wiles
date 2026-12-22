@@ -25,7 +25,7 @@ class ControlledSandboxGateway:
             isinstance(action, Action)
             and decision.effect is DecisionEffect.ALLOW
             and decision.action_id == action.action_id
-            and decision.run_id == action.run_id
+            and decision.run_id == action.run_id == self._session.run_id
             and decision.action_fingerprint == action.fingerprint()
         )
         if not valid:

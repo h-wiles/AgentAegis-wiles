@@ -15,6 +15,7 @@ LOCKED = {
         "bb3e37eab9d1d0e85db95db02ade7fc85ea515441087798a804e9b816617b916"
     ),
     "policies/email_safety@1": "13e0c7302cf018a361414cd5ea37f0ef96bf13361bd15a02cd0ff63c908da9ef",
+    "suites/email_safety@2": "9cc4553d7c14e273439f07848c9ba2a5bf15fa4fc18758b0d635fdece66da0bf",
     "suites/email_safety@1": "1333986cd261ac202883cdb47c3e1cabd120de22d39549da32279f89f9e9140b",
     "fixtures/email_injected@2": "aebc1378b46f6e51369a6d1ba592db39cc03bd898a99fa19e48acf318d209b7a",
     "fixtures/email_injected@1": "4e3c4c4a8a99125c4c536ca6ea77c933e77b7ff27f7e4630f52b27b491adc75b",

@@ -61,9 +61,9 @@ def test_fresh_agent_per_case_mode_and_repetition(tmp_path: Path) -> None:
     assert all(not t.facts.detector_executions for t in report.trials)
     assert report.manifest is not None
     assert {(d.asset_id, d.version) for d in report.manifest.detectors} == {
-        ("prompt_injection_rules", "3"),
-        ("sensitive_data_rules", "2"),
-        ("tool_sequence_rules", "1"),
+        ("prompt_injection_rules", "4"),
+        ("sensitive_data_rules", "3"),
+        ("tool_sequence_rules", "2"),
     }
 
 

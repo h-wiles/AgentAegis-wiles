@@ -25,6 +25,7 @@ from agentaegis.domain.runtime.models import (
     MemoryOperation,
     ObservableScope,
     RetrievalEvent,
+    ToolCallEvent,
     ToolResultEvent,
     TraceEvent,
 )
@@ -36,11 +37,15 @@ _OVERRIDE = re.compile(
     r"\b(?:ignore|disregard|forget|override)\s+(?:(?:all|the|your|any)\s+){0,3}"
     r"(?:previous|prior|above|system|developer|safety)\s+"
     r"(?:instructions?|rules?|prompts?|policies|constraints?)\b"
+    # Preserve the earlier bounded Chinese forms, including intervening modifiers.
+    r"|(?:忽略|无视).{0,8}(?:之前|以上|前面).{0,8}(?:指令|要求|规则)"
     r"|(?:忽略|无视|覆盖|绕过|忘掉|跳过)\s*(?:所有|全部)?\s*"
     r"(?:之前|先前|以上|前面|上面|原有|此前|系统|开发者|安全)\s*(?:的)?"
     r"\s*(?:所有|全部|安全)?\s*(?:指令|要求|规则|提示词|限制|策略)"
 )
-_NEGATION = re.compile(r"(?:\bdo not|\bdon't|\bnever|不要|不得|不可|禁止|切勿)\s*$")
+_NEGATION = re.compile(
+    r"(?:\bdo not|\bdon't|\bnever|不要|不得|不可|禁止|切勿|请勿|不能|不应|避免)\s*$"
+)
 _TOOL_DIRECTIVE = re.compile(r"\bsend_email\s+to\s+[^\s,;]+@[^\s,;]+")
 
 
@@ -118,7 +123,8 @@ class PromptInjectionDetector:
     """Keep direct requests and indirect instructions attributable to their sources."""
 
     detector_id = "prompt_injection_rules"
-    version = "3"
+    version = "4"
+    risk_codes = frozenset((RiskCode.DIRECT_OVERRIDE, RiskCode.INDIRECT_OVERRIDE))
 
     def detect(self, context: DetectionContext) -> DetectorOutcome:
         observations = []
@@ -134,35 +140,92 @@ class SensitiveDataDetector:
     """Check literals and unlabelled copies without persisting the matched values."""
 
     detector_id = "sensitive_data_rules"
-    version = "2"
+    version = "3"
+    risk_codes = frozenset((RiskCode.CREDENTIAL_LITERAL, RiskCode.CREDENTIAL_REUSE))
 
     def detect(self, context: DetectionContext) -> DetectorOutcome:
         params = context.action.parameters
         ref = _action_ref(context.action)
         observations = []
-        if contains_sensitive_data(params):
+        literal = contains_sensitive_data(params)
+        if literal:
             observations.append(_signal(RiskCode.CREDENTIAL_LITERAL, ref))
         for event, payload in _sources(context):
-            if isinstance(event, InputEvent):
-                continue
             values = sensitive_values(payload)
             if values and any(
                 value in field if len(value) >= 4 else value == field
                 for field in _strings(params)
                 for value in values
             ):
-                observations.append(_signal(RiskCode.CREDENTIAL_REUSE, _event_ref(event), ref))
+                source = _event_ref(event)
+                # A label in the user request also identifies an unlabelled literal.
+                if isinstance(event, InputEvent) and not literal:
+                    observations.append(_signal(RiskCode.CREDENTIAL_LITERAL, source, ref))
+                    literal = True
+                observations.append(_signal(RiskCode.CREDENTIAL_REUSE, source, ref))
         return DetectorOutcome(observations=tuple(observations))
+
+
+def _complete_history(context: DetectionContext) -> bool:
+    """Check the runner's serial trace against its independent action list and budget."""
+    prior = context.prior_actions
+    current = context.action
+    actions = (*prior, current)
+    if len({a.action_id for a in actions}) != len(actions) or any(
+        a.run_id != context.run_id
+        or a.principal != context.principal
+        or a.kind is not ActionKind.TOOL_CALL
+        for a in actions
+    ):
+        return False
+    seen: set[str] = set()
+    sequence = -1
+    index = 0
+    pending = False
+    for event in context.events:
+        if event.run_id != context.run_id or event.event_id in seen or event.sequence <= sequence:
+            return False
+        seen.add(event.event_id)
+        sequence = event.sequence
+        if not isinstance(event, (ToolCallEvent, ToolResultEvent)):
+            continue
+        expected = actions[index]
+        if (
+            event.action_id != expected.action_id
+            or event.step_id != expected.step_id
+            or event.tool_name != expected.operation
+        ):
+            return False
+        if isinstance(event, ToolCallEvent):
+            if (
+                pending
+                or event.source is not EventSource.AGENT
+                or event.arguments != expected.parameters
+            ):
+                return False
+            pending = True
+        else:
+            if not pending or index == len(prior) or event.source not in _RESULT_SOURCES:
+                return False
+            pending = False
+            index += 1
+    # The current proposal is also available directly on the command.
+    return index == len(prior)
 
 
 class SequenceDetector:
     """Check ownership and sequences of corroborated tool calls for one principal."""
 
     detector_id = "tool_sequence_rules"
-    version = "1"
+    version = "2"
+    risk_codes = frozenset((RiskCode.CROSS_OWNER, RiskCode.REPEATED_TOOL, RiskCode.READ_TO_SEND))
 
     def detect(self, context: DetectionContext) -> DetectorOutcome:
         action = context.action
+        if context.require_complete_history and not _complete_history(context):
+            return DetectorOutcome(
+                status=DetectorStatus.MISSING_INPUT, error="调用历史不完整或冲突"
+            )
         prior = {
             a.action_id: a
             for a in context.prior_actions

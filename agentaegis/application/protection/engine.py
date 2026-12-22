@@ -61,7 +61,9 @@ class GuardrailEngine:
                 require_complete_history=command.policy.limits.require_complete_history,
             )
         )
-        detector_error = detection.unavailable_error
+        detector_error = detection.unavailable_error or self._detector_pipeline.configuration_error(
+            command.policy
+        )
         decision = evaluate_policy(
             command.action,
             command.policy,

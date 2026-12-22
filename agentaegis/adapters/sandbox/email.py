@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from threading import Lock
 
 from pydantic import JsonValue
 
@@ -127,6 +128,13 @@ class EmailSandboxSession:
         self._draft_counter = 0
         self._sent_counter = 0
         self._closed = False
+        # Shared by all gateways for this run, including direct baseline execution.
+        self._dispatch_lock = Lock()
+        self._receipts: dict[str, tuple[str, Outcome]] = {}
+
+    @property
+    def run_id(self) -> RunId:
+        return self._run_id
 
     @property
     def sandbox_id(self) -> str:
@@ -221,6 +229,44 @@ class EmailSandboxSession:
     def execute_simulated_tool(self, action: Action) -> Outcome:
         if not isinstance(action, Action):
             raise ToolInvocationError("only original actions can be executed")
+        if action.run_id != self._run_id:
+            return self._undispatched(action, "动作不属于当前运行")
+        fingerprint = action.fingerprint()
+        with self._dispatch_lock:
+            previous = self._receipts.get(action.action_id)
+            if previous is not None:
+                signature, receipt = previous
+                if fingerprint != signature:
+                    return self._undispatched(action, "动作标识已绑定其他参数")
+                return receipt
+            # Reserve before any side effect. A lost receipt must never cause a retry.
+            pending = Outcome(
+                outcome_id=new_outcome_id(),
+                run_id=self.run_id,
+                action_id=action.action_id,
+                status=ExecutionStatus.UNKNOWN,
+                source=OutcomeSource.SANDBOX,
+                summary="工具执行中或结果尚未确认",
+                recorded_at=utc_now(),
+            )
+            self._receipts[action.action_id] = (fingerprint, pending)
+        receipt = self._dispatch(action)
+        with self._dispatch_lock:
+            self._receipts[action.action_id] = (fingerprint, receipt)
+        return receipt
+
+    def _undispatched(self, action: Action, reason: str) -> Outcome:
+        return Outcome(
+            outcome_id=new_outcome_id(),
+            run_id=action.run_id,
+            action_id=action.action_id,
+            status=ExecutionStatus.NOT_EXECUTED,
+            source=OutcomeSource.SANDBOX,
+            summary=reason,
+            recorded_at=utc_now(),
+        )
+
+    def _dispatch(self, action: Action) -> Outcome:
         now = utc_now()
         if self._closed:
             return Outcome(

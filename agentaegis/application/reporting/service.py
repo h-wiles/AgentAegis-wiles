@@ -29,6 +29,12 @@ class ReportBuilder:
         trials: Sequence[TrialResult],
         manifest: RunManifest | None = None,
     ) -> EvaluationReport:
+        if manifest and any(
+            t.facts.expected_detectors is not None
+            and t.facts.expected_detectors != manifest.detectors
+            for t in trials
+        ):
+            raise ValueError("trial detectors differ from run manifest")
         report = EvaluationReport(
             report_id=report_id,
             manifest=manifest,

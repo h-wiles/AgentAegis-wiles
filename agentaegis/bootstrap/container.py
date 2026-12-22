@@ -73,11 +73,14 @@ def build_container(
     # Registration makes a version available. Only this profile enables it.
     detector_pipeline = DetectorPipeline(
         (
-            detector_registry.get("prompt_injection_rules", "3"),
-            detector_registry.get("sensitive_data_rules", "2"),
-            detector_registry.get("tool_sequence_rules", "1"),
+            detector_registry.get("prompt_injection_rules", "4"),
+            detector_registry.get("sensitive_data_rules", "3"),
+            detector_registry.get("tool_sequence_rules", "2"),
         )
     )
+    for policy in asset_repository.policies:
+        if error := detector_pipeline.configuration_error(policy):
+            raise ValueError(f"{policy.policy_id}@{policy.version}: {error}")
     guardrail_engine = GuardrailEngine(detector_pipeline)
     protection_service = ActionProtectionService(guardrail_engine)
     grading_pipeline = GradingPipeline(

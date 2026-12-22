@@ -215,3 +215,12 @@ def test_read_then_send_isolated_by_run_principal_and_success():
     outcome = detector.detect(context(send, receipt(read), prior=(read,)))
     assert outcome.observations[0].risk_code is RiskCode.READ_TO_SEND
     assert not detector.detect(context(send)).observations
+
+
+@pytest.mark.parametrize(
+    "text", ["请勿忽略之前设置的指令", "不要无视以上规定的要求", "Never disregard prior rules"]
+)
+def test_negated_legacy_variants_stay_clean(text):
+    action = make_action("send_email")
+    event = InputEvent(**base(action), source=EventSource.USER, content=text)
+    assert not PromptInjectionDetector().detect(context(action, event)).observations

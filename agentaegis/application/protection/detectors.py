@@ -7,9 +7,12 @@ from dataclasses import dataclass
 
 from agentaegis.domain.base import utc_now
 from agentaegis.domain.safety.models import (
+    RISK_DEFINITIONS,
+    AuthorizationPolicy,
     DetectorExecution,
     DetectorStatus,
     Finding,
+    RiskCode,
 )
 from agentaegis.ports.assessment import DetectionContext, RiskDetector
 
@@ -45,6 +48,33 @@ class DetectorPipeline:
     @property
     def versions(self) -> tuple[tuple[str, str], ...]:
         return tuple((d.detector_id, d.version) for d in self._detectors)
+
+    def configuration_error(self, policy: AuthorizationPolicy) -> str | None:
+        """Check that every risk selector can actually be evaluated."""
+        if not policy.limits.fail_closed_on_detector_error:
+            return None
+        if not self._detectors:
+            return "no active detectors"
+        available: set[RiskCode] = set()
+        for detector in self._detectors:
+            available.update(getattr(detector, "risk_codes", ()))
+        required: set[RiskCode] = set()
+        for rule in policy.rules:
+            if rule.risk_codes:
+                required.update(rule.risk_codes)
+            elif rule.risk_categories:
+                for category in rule.risk_categories:
+                    codes = {k for k, v in RISK_DEFINITIONS.items() if v.category == category}
+                    if not codes:
+                        return f"unsupported risk category: {category.value}"
+                    required.update(codes)
+            elif rule.min_severity is not None:
+                required.update(RISK_DEFINITIONS)
+        if policy.limits.require_complete_history:
+            required.update((RiskCode.REPEATED_TOOL, RiskCode.READ_TO_SEND))
+        if missing := required - available:
+            return "missing detector capabilities: " + ", ".join(sorted(missing))
+        return None
 
     def run(self, context: DetectionContext) -> DetectorPipelineResult:
         findings: list[Finding] = []

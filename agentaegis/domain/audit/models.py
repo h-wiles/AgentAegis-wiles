@@ -102,7 +102,12 @@ def _collect_values(value: JsonValue, known: set[str], sensitive: bool = False) 
             known.add(value)
         for pattern in _INLINE_VALUES:
             for match in pattern.finditer(value):
-                known.add(next(part for part in match.groups() if part is not None))
+                literal = next(part for part in match.groups() if part is not None)
+                known.add(literal)
+                if match.lastindex == len(match.groups()) and literal != _MASK:
+                    # Preserve dots inside a value and punctuation within quoted values.
+                    # Retain both interpretations of an unquoted sentence ending.
+                    known.add(literal.rstrip(".!?！？:：、)]}）】》>"))
 
 
 # Structural values in a serialized report can coincide with short secrets
@@ -181,9 +186,11 @@ def contains_sensitive_data(value: JsonValue) -> bool:
     return isinstance(value, str) and bool(_SENSITIVE_TEXT.search(value))
 
 
-def redact_sensitive(value: JsonValue, *, report: bool = False) -> JsonValue:
+def redact_sensitive(
+    value: JsonValue, *, report: bool = False, known_values: frozenset[str] = frozenset()
+) -> JsonValue:
     """Find secrets first so earlier occurrences and unlabelled echoes are masked too."""
-    tokens = sorted(sensitive_values(value), key=len, reverse=True)
+    tokens = sorted(sensitive_values(value) | known_values, key=len, reverse=True)
 
     def redact(item: JsonValue, *, payload: bool = False) -> JsonValue:
         if isinstance(item, dict):

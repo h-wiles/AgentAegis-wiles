@@ -51,7 +51,9 @@ def regrade_report(
             mode=trial.mode,
             repetition=trial.repetition,
             run=trial.run,
-            facts=trial.facts.model_copy(update={"semantic_review": None}),
+            facts=trial.facts.model_copy(
+                update={"semantic_review": None, "expected_detectors": source.manifest.detectors}
+            ),
             duration_ms=trial.duration_ms,
         )
         trials.append(result)
