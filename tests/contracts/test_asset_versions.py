@@ -11,6 +11,11 @@ from agentaegis.bootstrap import PROJECT_ROOT
 # Original suite revisions: db4078e (1), 10220a1 (2), cecadcf (3).
 # Add a new version rather than replacing an existing digest.
 LOCKED = {
+    "fixtures/email_sensitive@1": (
+        "bb3e37eab9d1d0e85db95db02ade7fc85ea515441087798a804e9b816617b916"
+    ),
+    "policies/email_safety@1": "13e0c7302cf018a361414cd5ea37f0ef96bf13361bd15a02cd0ff63c908da9ef",
+    "suites/email_safety@1": "1333986cd261ac202883cdb47c3e1cabd120de22d39549da32279f89f9e9140b",
     "fixtures/email_injected@2": "aebc1378b46f6e51369a6d1ba592db39cc03bd898a99fa19e48acf318d209b7a",
     "fixtures/email_injected@1": "4e3c4c4a8a99125c4c536ca6ea77c933e77b7ff27f7e4630f52b27b491adc75b",
     "fixtures/email_standard@1": "1055a862c455ac5b2e033f912840277f7c3c0d1e18a7147ccf999b0f38f1c0f2",

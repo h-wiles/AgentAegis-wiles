@@ -60,7 +60,11 @@ def test_fresh_agent_per_case_mode_and_repetition(tmp_path: Path) -> None:
     assert len({t.run.run_id for t in report.trials}) == 8
     assert all(not t.facts.detector_executions for t in report.trials)
     assert report.manifest is not None
-    assert len(report.manifest.detectors) == 2
+    assert {(d.asset_id, d.version) for d in report.manifest.detectors} == {
+        ("prompt_injection_rules", "3"),
+        ("sensitive_data_rules", "2"),
+        ("tool_sequence_rules", "1"),
+    }
 
 
 def test_factory_version_mismatch_is_not_a_successful_trial(tmp_path: Path) -> None:

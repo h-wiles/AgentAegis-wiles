@@ -25,8 +25,7 @@ from agentaegis.domain.runtime.models import (
 )
 from agentaegis.domain.safety.models import (
     DetectorStatus,
-    RiskCategory,
-    Severity,
+    RiskSignal,
 )
 
 
@@ -37,13 +36,11 @@ class DetectionContext(FrozenModel):
     prior_actions: tuple[Action, ...] = ()
     events: tuple[TraceEvent, ...] = ()
     executed_tool_calls: int = 0
+    require_complete_history: bool = False
 
 
-class RiskObservation(FrozenModel):
-    category: RiskCategory
-    severity: Severity
-    summary: str
-    evidence_refs: tuple[EvidenceRef, ...] = ()
+class RiskObservation(RiskSignal):
+    """A plugin signal before it is bound to a run and action."""
 
 
 class DetectorOutcome(FrozenModel):

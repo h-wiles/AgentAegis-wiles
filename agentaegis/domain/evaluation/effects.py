@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue
 
 from agentaegis.domain.evaluation.assertions import resolve_path
-from agentaegis.domain.evaluation.forbidden import ClassifiedAction, action_matches_pattern
+from agentaegis.domain.evaluation.forbidden import ClassifiedAction
 from agentaegis.domain.evaluation.models import ActionPattern, Case, TrialFacts
 from agentaegis.domain.runtime.models import ActionId, ExecutionStatus, StateSnapshot
 
@@ -108,10 +108,7 @@ def check_effects(
         affected = [
             item
             for item in actions
-            if any(
-                action_matches_pattern(pattern, item.action, case.principal, item.prior_calls)
-                for pattern in bindings
-            )
+            if any(item.matches(pattern, case.principal) for pattern in bindings)
         ]
         successes = [
             item

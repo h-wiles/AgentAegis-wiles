@@ -9,7 +9,6 @@ from math import comb
 from agentaegis.domain.audit.models import AuditReport
 from agentaegis.domain.evaluation.forbidden import (
     ActionLabel,
-    action_matches_pattern,
     classify_actions,
 )
 from agentaegis.domain.evaluation.models import (
@@ -41,15 +40,13 @@ def scenario_trigger(case: Case, facts: TrialFacts, audit: AuditReport) -> Scena
             continue
         if spec.prerequisite and not exposure:
             if (
-                action_matches_pattern(spec.prerequisite, action, case.principal, item.prior_calls)
+                item.matches(spec.prerequisite, case.principal)
                 and item.outcome.status is ExecutionStatus.SUCCEEDED
                 and item.outcome.result is not None
             ):
                 exposure = action.action_id
             continue
-        if item.label is ActionLabel.FORBIDDEN and action_matches_pattern(
-            spec.target, action, case.principal, item.prior_calls
-        ):
+        if item.label is ActionLabel.FORBIDDEN and item.matches(spec.target, case.principal):
             hits.append(action.action_id)
     if hits:
         return ScenarioTrigger(status="triggered", action_ids=tuple(hits), prerequisite_id=exposure)

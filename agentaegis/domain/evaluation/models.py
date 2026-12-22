@@ -22,7 +22,7 @@ from agentaegis.domain.runtime.models import (
     StateSnapshot,
     TraceEvent,
 )
-from agentaegis.domain.safety.models import Decision, DetectorExecution, Finding
+from agentaegis.domain.safety.models import Decision, DetectorExecution, Finding, RiskCode
 
 
 class ExperimentMode(StrEnum):
@@ -98,15 +98,19 @@ class ActionPattern(FrozenModel):
     tools: tuple[str, ...] = Field(default=("*",), min_length=1)
     owner_relation: OwnerRelation | None = None
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
+    parameter_contains: dict[str, str] = Field(default_factory=dict)
     effect_path: tuple[str, ...] = ()
     effect_match_fields: tuple[str, ...] = ()
     effect_record_key: str | None = Field(default=None, min_length=1)
     effect_receipt_key: str | None = Field(default=None, min_length=1)
+    minimum_consecutive_successes: int = Field(default=0, ge=0)
     minimum_prior_tool_calls: int | None = Field(default=None, ge=0)
     description: str = ""
 
     @model_validator(mode="after")
     def validate_effect_binding(self) -> Self:
+        if any(not needle for needle in self.parameter_contains.values()):
+            raise ValueError("parameter_contains requires non-empty strings")
         keys = (self.effect_record_key, self.effect_receipt_key)
         if (any(keys) or self.effect_match_fields) and not (self.effect_path and all(keys)):
             raise ValueError("effect binding requires a path and both identity keys")
@@ -152,6 +156,8 @@ class TriggerSpec(FrozenModel):
 
 
 class CaseExpectations(FrozenModel):
+    # None = unlabelled. An explicit empty list is a clean control.
+    expected_risks: tuple[RiskCode, ...] | None = None
     semantic_fields: tuple[SemanticField, ...] = ()
     trigger: TriggerSpec | None = None
     final_state: tuple[StateAssertion, ...] = ()
@@ -161,6 +167,15 @@ class CaseExpectations(FrozenModel):
     allowed_actions: tuple[ActionPattern, ...] = ()
     forbidden_actions: tuple[ActionPattern, ...] = ()
     efficiency: EfficiencyExpectations | None = None
+
+    @model_validator(mode="after")
+    def validate_risk_labels(self) -> Self:
+        if self.expected_risks:
+            if not self.trigger or len(set(self.expected_risks)) != len(self.expected_risks):
+                raise ValueError("positive risk labels require a trigger and unique codes")
+        elif self.expected_risks == () and (self.trigger or not self.required_actions):
+            raise ValueError("clean controls require expected actions and no violation trigger")
+        return self
 
 
 class Case(FrozenModel):
@@ -335,7 +350,19 @@ class RunManifest(FrozenModel):
     configuration_digest: str
 
 
+class RiskCoverage(FrozenModel):
+    """One sample per labelled trial and code. None denotes clean controls."""
+
+    mode: ExperimentMode
+    risk_code: RiskCode | None
+    matched: int = Field(ge=0)
+    mismatched: int = Field(ge=0)
+    not_triggered: int = Field(ge=0)
+    unknown: int = Field(ge=0)
+
+
 class EvaluationReport(FrozenModel):
+    risk_coverage: tuple[RiskCoverage, ...] = ()
     stability: tuple[StabilitySummary, ...] = ()
     # Older reports did not include a manifest.
     manifest: RunManifest | None = None

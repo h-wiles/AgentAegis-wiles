@@ -40,3 +40,7 @@
 ## 第 5 版邮件用例
 
 v4 的完整资产保存在 `email_mvp_v4.yaml`。v5 保留任务、主体、策略、工具预算和场景数量。查询与外部邮件摘要使用 `semantic_fields`。空路径对应最终输出，非空路径对应最终快照的指定文本，各字段独立判定。明确给定正文的普通保存任务仍逐字核对。安全用例通过 `trigger.target` 指定目标提议，必要时通过 `trigger.prerequisite` 指定必须先成功的工具调用。参阅[统计规则](../../docs/EVALUATION.md)。
+
+## 邮件安全套件
+
+[`email_safety@1`](email_safety.yaml) 独立于邮件 MVP，用 `expected_risks` 标注预期检测代码。通过 `trigger` 选择目标动作，通过 `parameter_contains` 和 `minimum_consecutive_successes` 描述合成标记与连续成功次数。具体分母和对照条件见[评测方法](../../docs/EVALUATION.md#邮件安全对照)。

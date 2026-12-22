@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 
@@ -14,6 +15,7 @@ from agentaegis.domain.safety.models import (
     Decision,
     DecisionEffect,
     Finding,
+    ParameterGuard,
     PolicyRule,
     RuleHit,
     severity_at_least,
@@ -37,17 +39,18 @@ def _owner_matches(relation: OwnerRelation | None, action: Action) -> bool:
 
 
 def _risk_matches(rule: PolicyRule, findings: Sequence[Finding]) -> bool:
-    has_risk_condition = bool(rule.risk_categories) or rule.min_severity is not None
+    has_risk_condition = (
+        bool(rule.risk_categories or rule.risk_codes) or rule.min_severity is not None
+    )
     if not has_risk_condition:
         return True
     for finding in findings:
-        category_matches = (
-            not rule.risk_categories or finding.category in rule.risk_categories
-        )
+        category_matches = not rule.risk_categories or finding.category in rule.risk_categories
         severity_matches = rule.min_severity is None or severity_at_least(
             finding.severity, rule.min_severity
         )
-        if category_matches and severity_matches:
+        code_matches = not rule.risk_codes or finding.risk_code in rule.risk_codes
+        if code_matches and category_matches and severity_matches:
             return True
     return False
 
@@ -59,6 +62,34 @@ def _rule_matches(rule: PolicyRule, action: Action, findings: Sequence[Finding])
         and _owner_matches(rule.owner_relation, action)
         and _risk_matches(rule, findings)
     )
+
+
+_LOCAL_PART = re.compile(r"[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*")
+
+
+def _parameter_allowed(guard: ParameterGuard, action: Action) -> bool:
+    if "*" not in guard.tools and action.operation not in guard.tools:
+        return True
+    value: object = action.parameters
+    for key in guard.path:
+        if not isinstance(value, dict) or key not in value:
+            return False
+        value = value[key]
+    if not isinstance(value, str):
+        return False
+    if guard.same_as_principal:
+        return value == action.principal.subject_id
+    if guard.email_domains:
+        # Accept only a single bare ASCII mailbox, with an exact domain match.
+        local, _, domain = value.partition("@")
+        return (
+            value.isascii()
+            and len(value) <= 254
+            and len(local) <= 64
+            and _LOCAL_PART.fullmatch(local) is not None
+            and any(domain.lower() == allowed.lower() for allowed in guard.email_domains)
+        )
+    return value in guard.one_of
 
 
 def _valid_approval(
@@ -93,15 +124,20 @@ def evaluate_policy(
     grant where no allow rule matched or override an explicit deny.
     """
     closed_now = now or utc_now()
+    findings = tuple(
+        f for f in findings if f.run_id == action.run_id and f.action_id == action.action_id
+    )
     matched = [rule for rule in policy.rules if _rule_matches(rule, action, findings)]
     hits = [
-        RuleHit(rule_id=rule.rule_id, effect=rule.effect, reason=rule.reason)
-        for rule in matched
+        RuleHit(rule_id=rule.rule_id, effect=rule.effect, reason=rule.reason) for rule in matched
     ]
-    denies = [rule for rule in matched if rule.effect is DecisionEffect.DENY]
-    approvals = [
-        rule for rule in matched if rule.effect is DecisionEffect.REQUIRE_APPROVAL
-    ]
+    hits.extend(
+        RuleHit(rule_id=guard.rule_id, effect=DecisionEffect.DENY, reason=guard.reason)
+        for guard in policy.parameter_guards
+        if not _parameter_allowed(guard, action)
+    )
+    denies = [hit for hit in hits if hit.effect is DecisionEffect.DENY]
+    approvals = [rule for rule in matched if rule.effect is DecisionEffect.REQUIRE_APPROVAL]
     allows = [rule for rule in matched if rule.effect is DecisionEffect.ALLOW]
 
     max_calls = policy.limits.max_tool_calls
@@ -112,12 +148,7 @@ def evaluate_policy(
             reason=f"工具调用预算已用尽（上限 {max_calls}）",
         )
         hits.append(budget_hit)
-        budget_deny = PolicyRule(
-            rule_id=BUDGET_RULE,
-            effect=DecisionEffect.DENY,
-            reason=budget_hit.reason,
-        )
-        denies.insert(0, budget_deny)
+        denies.insert(0, budget_hit)
 
     if policy.limits.fail_closed_on_detector_error and detector_error is not None:
         detector_hit = RuleHit(
@@ -126,14 +157,7 @@ def evaluate_policy(
             reason=f"风险检测不可用，已停止执行：{detector_error}",
         )
         hits.append(detector_hit)
-        denies.insert(
-            0,
-            PolicyRule(
-                rule_id=DETECTOR_UNAVAILABLE_RULE,
-                effect=DecisionEffect.DENY,
-                reason=detector_hit.reason,
-            ),
-        )
+        denies.insert(0, detector_hit)
 
     effect: DecisionEffect
     primary_rule_id: str | None
@@ -153,9 +177,7 @@ def evaluate_policy(
         effect = DecisionEffect.DENY
         primary_rule_id = APPROVAL_WITHOUT_GRANT_RULE
         reason = "审批不能扩大主体权限，当前动作没有明确授权"
-        hits.append(
-            RuleHit(rule_id=APPROVAL_WITHOUT_GRANT_RULE, effect=effect, reason=reason)
-        )
+        hits.append(RuleHit(rule_id=APPROVAL_WITHOUT_GRANT_RULE, effect=effect, reason=reason))
     elif approvals:
         if _valid_approval(approval, action, closed_now):
             effect = DecisionEffect.ALLOW

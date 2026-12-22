@@ -13,3 +13,17 @@
 ## 变更边界
 
 [安全决策](../../agentaegis/domain/safety/README.md) 定义优先级和合并语义。策略修改应配套正常及受限用例，保留历史版本供复核。[评分标准](../rubrics/README.md) 独立定义评价条件，避免直接沿用被测策略作为答案。
+
+## 参数授权
+
+[`email_safety@1`](email_safety.yaml) 面向模拟邮箱。每条 `parameter_guards` 约束指定工具、对象字段路径和拒绝原因。支持嵌套对象，路径缺失、值类型错误或者值不合格都会产生拒绝命中。每条约束选择一种检查方式。
+
+| 配置 | 检查内容 |
+| --- | --- |
+| `same_as_principal: true` | 字符串与已验证主体的 `subject_id` 完全一致 |
+| `one_of` | 字符串与列表中的一项完全一致 |
+| `email_domains` | 仅接受单个 ASCII 邮箱，域名忽略大小写并精确匹配，排除子域、显示名、多收件人和空白 |
+
+约束和普通规则共享唯一的 `rule_id`。全部约束通过后仍需显式授权，审批也不能跳过约束。规则中的 `risk_codes`、`risk_categories` 和 `min_severity` 必须由当前运行、当前动作上的同一条发现满足。
+
+新策略同时启用 `limits.require_complete_history` 和 `limits.fail_closed_on_detector_error`。历史提议需要对应的可信结果，已下发数量需与运行计数一致。缺失或冲突会导致拒绝。只依赖局部事件的旧策略默认不要求校验历史总数。

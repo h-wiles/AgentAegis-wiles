@@ -13,3 +13,7 @@
 ## 与其他模块的分工
 
 [安全策略](../../../assets/policies/README.md) 提供具体规则，[风险检测器](../../plugins/detectors/README.md) 提供风险信号。这里负责解释和合并规则。[在线防护编排](../../application/protection/README.md) 负责等待审批、提交执行及核对回执。
+
+## 风险代码与授权
+
+[`RiskCode` 与 `RISK_DEFINITIONS`](models.py) 在既有风险类别下定义七个细分代码、默认严重度和说明。可继续读取只含类别的旧记录。检测器提供证据，策略可以按代码和类别筛选发现，或独立使用[参数约束](../../../assets/policies/README.md#参数授权)。

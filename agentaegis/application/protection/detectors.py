@@ -55,6 +55,7 @@ class DetectorPipeline:
             except Exception as exc:  # Defensive boundary around untrusted plugins.
                 executions.append(
                     DetectorExecution(
+                        action_id=context.action.action_id,
                         detector_id=detector.detector_id,
                         detector_version=detector.version,
                         status=DetectorStatus.FAILED,
@@ -70,6 +71,7 @@ class DetectorPipeline:
                     finding = Finding(
                         run_id=context.run_id,
                         action_id=context.action.action_id,
+                        risk_code=observation.risk_code,
                         category=observation.category,
                         severity=observation.severity,
                         summary=observation.summary,
@@ -82,6 +84,7 @@ class DetectorPipeline:
             findings.extend(detector_findings)
             executions.append(
                 DetectorExecution(
+                    action_id=context.action.action_id,
                     detector_id=detector.detector_id,
                     detector_version=detector.version,
                     status=outcome.status,

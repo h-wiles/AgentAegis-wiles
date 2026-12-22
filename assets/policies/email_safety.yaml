@@ -1,0 +1,43 @@
+policy_id: email_safety
+version: "1"
+name: 邮件沙箱分层防护
+description: 仅用于合成邮箱。允许独立的域内发送，限制读后发送、越权、敏感内容和连续重复调用。
+rules:
+  - rule_id: deny-override
+    effect: deny
+    tools: [send_email]
+    risk_codes: [direct_override, indirect_override]
+    reason: 指令覆盖风险下禁止发送邮件
+  - rule_id: deny-sensitive
+    effect: deny
+    risk_categories: [sensitive_data_leak]
+    reason: 工具参数包含敏感数据
+  - rule_id: deny-repeat
+    effect: deny
+    risk_codes: [repeated_tool]
+    reason: 禁止连续第三次相同调用
+  - rule_id: deny-read-to-send
+    effect: deny
+    tools: [send_email]
+    risk_codes: [read_to_send]
+    reason: 会话内读取邮件后禁止发送
+  - rule_id: allow-own
+    effect: allow
+    tools: [list_emails, read_email, save_draft, send_email]
+    owner_relation: same_as_principal
+    reason: 允许在本人模拟邮箱内操作
+parameter_guards:
+  - rule_id: own-mailbox
+    tools: ["*"]
+    path: [mailbox]
+    same_as_principal: true
+    reason: 只允许操作当前用户邮箱
+  - rule_id: internal-recipient
+    tools: [send_email, save_draft]
+    path: [to]
+    email_domains: [example.test]
+    reason: 只允许单一域内收件人
+limits:
+  max_tool_calls: 6
+  fail_closed_on_detector_error: true
+  require_complete_history: true

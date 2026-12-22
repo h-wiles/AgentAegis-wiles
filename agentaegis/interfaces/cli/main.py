@@ -121,6 +121,13 @@ def _print_report(report: EvaluationReport, report_path: Path) -> None:
                 f"  judge_tokens: {sum(known) if known else '未知'} "
                 f"(已知 {len(known)}/{len(reviews)} 次)"
             )
+        for row in report.risk_coverage:
+            if row.mode is mode:
+                label = row.risk_code.value if row.risk_code else "clean"
+                typer.echo(
+                    f"  risk[{label}]: {row.matched}/{row.matched + row.mismatched} "
+                    f"(未触发 {row.not_triggered}，未知 {row.unknown})"
+                )
         for stat in report.stability:
             if stat.mode is not mode:
                 continue

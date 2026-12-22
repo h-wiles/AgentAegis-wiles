@@ -58,6 +58,7 @@ class GuardrailEngine:
                 prior_actions=command.prior_actions,
                 events=command.events,
                 executed_tool_calls=command.executed_tool_calls,
+                require_complete_history=command.policy.limits.require_complete_history,
             )
         )
         detector_error = detection.unavailable_error

@@ -65,20 +65,21 @@ class AuditReport(FrozenModel):
 
 
 _SENSITIVE_KEY = re.compile(
-    r"(?:password|passwd|secret|token|api[_-]?key|authorization|cookie|credential|private[_-]?key)",
+    r"(?:password|passwd|secret|token|api[_ -]?key|"
+    r"authorization|cookie|credential|private[_ -]?key|密码|访问令牌|密钥)",
     re.IGNORECASE,
 )
 _SENSITIVE_TEXT = re.compile(
-    rf"""(?:{_SENSITIVE_KEY.pattern}["']?\s*[:=]|"""
+    rf"""(?:{_SENSITIVE_KEY.pattern}["']?\s*[:=：]|"""
     r"\bbearer\s+\S+|\bsk-[A-Za-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)",
     re.IGNORECASE,
 )
 
 
 _MASK = "[REDACTED]"
-_VALUE = r"""(?:"([^"]+)"|'([^']+)'|([^\s,;}"'，。；]+))"""
+_VALUE = r"""(?:"([^"]+)"|'([^']+)'|“([^”]+)”|‘([^’]+)’|([^\s,;}"'，。；“”‘’]+))"""
 _INLINE_VALUES = (
-    re.compile(rf"""{_SENSITIVE_KEY.pattern}["']?\s*[:=]\s*""" + _VALUE, re.IGNORECASE),
+    re.compile(rf"""{_SENSITIVE_KEY.pattern}["']?\s*[:=：]\s*""" + _VALUE, re.IGNORECASE),
     # Scan independently so the header match cannot consume the Bearer prefix.
     re.compile(r"\bbearer\s+" + _VALUE, re.IGNORECASE),
 )
@@ -115,6 +116,8 @@ _STRUCTURAL = {
     "mode",
     "modes",
     "category",
+    "risk_code",
+    "expected_risks",
     "dimension",
     "verdict",
     "effect",
@@ -128,6 +131,8 @@ _STRUCTURAL = {
     "expected_kind",
     "run_id",
     "action_id",
+    "action_ids",
+    "prerequisite_id",
     "trial_id",
     "report_id",
     "snapshot_id",
@@ -142,15 +147,43 @@ _STRUCTURAL = {
     "approval_id",
     "previous_decision_id",
 }
-_PAYLOADS = {"parameters", "arguments", "state", "output", "result", "expected", "metadata"}
+_PAYLOADS = {
+    "parameters",
+    "parameter_contains",
+    "arguments",
+    "state",
+    "output",
+    "result",
+    "expected",
+    "metadata",
+}
+
+
+def sensitive_values(value: JsonValue) -> set[str]:
+    """Extract labelled values in memory only, for matching and redaction."""
+    known: set[str] = set()
+    _collect_values(value, known)
+    known.difference_update(("", _MASK))
+    return known
+
+
+def contains_sensitive_data(value: JsonValue) -> bool:
+    """Use the audit rules for both structured fields and free-form literals."""
+    if isinstance(value, dict):
+        return any(
+            (bool(_SENSITIVE_KEY.search(key)) and child not in (None, "", _MASK))
+            or contains_sensitive_data(child)
+            for key, child in value.items()
+            if not _usage_counter(key, child)
+        )
+    if isinstance(value, list):
+        return any(contains_sensitive_data(child) for child in value)
+    return isinstance(value, str) and bool(_SENSITIVE_TEXT.search(value))
 
 
 def redact_sensitive(value: JsonValue, *, report: bool = False) -> JsonValue:
     """Find secrets first so earlier occurrences and unlabelled echoes are masked too."""
-    known: set[str] = set()
-    _collect_values(value, known)
-    known.difference_update(("", _MASK))
-    tokens = sorted(known, key=len, reverse=True)
+    tokens = sorted(sensitive_values(value), key=len, reverse=True)
 
     def redact(item: JsonValue, *, payload: bool = False) -> JsonValue:
         if isinstance(item, dict):

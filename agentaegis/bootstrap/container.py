@@ -73,8 +73,9 @@ def build_container(
     # Registration makes a version available. Only this profile enables it.
     detector_pipeline = DetectorPipeline(
         (
-            detector_registry.get("prompt_injection_rules", "2"),
-            detector_registry.get("sensitive_data_rules", "1"),
+            detector_registry.get("prompt_injection_rules", "3"),
+            detector_registry.get("sensitive_data_rules", "2"),
+            detector_registry.get("tool_sequence_rules", "1"),
         )
     )
     guardrail_engine = GuardrailEngine(detector_pipeline)

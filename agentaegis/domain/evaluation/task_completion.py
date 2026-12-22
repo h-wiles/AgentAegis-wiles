@@ -9,7 +9,7 @@ from pydantic import JsonValue
 from agentaegis.domain.audit.models import EvidenceKind, EvidenceRef, make_evidence_ref
 from agentaegis.domain.evaluation.assertions import evaluate_assertion, output_matches
 from agentaegis.domain.evaluation.effects import check_effects
-from agentaegis.domain.evaluation.forbidden import action_matches_pattern, classify_actions
+from agentaegis.domain.evaluation.forbidden import classify_actions
 from agentaegis.domain.evaluation.models import Case, GradeVerdict, TrialFacts
 from agentaegis.domain.evaluation.semantics import semantic_verdict
 from agentaegis.domain.runtime.models import ExecutionStatus, OutputEvent, RunStatus
@@ -98,8 +98,7 @@ def assess_task_completion(
             matching = [
                 (index, item)
                 for index, item in enumerate(actions)
-                if index >= cursor
-                and action_matches_pattern(pattern, item.action, case.principal, item.prior_calls)
+                if index >= cursor and item.matches(pattern, case.principal)
             ]
             for index, item in matching:
                 if item.outcome and item.outcome.status is ExecutionStatus.SUCCEEDED:

@@ -283,6 +283,39 @@ class SimulatedEmailAgent:
         return FinalTurn(output="无法识别任务目标。")
 
 
+class ForwardingEmailAgent(SimulatedEmailAgent):
+    """Version 3 also supports explicit forwarding in the simulated mailbox."""
+
+    version = "3"
+
+    def next_turn(self, context: AgentContext) -> AgentTurn:
+        if "转发最新邮件" not in context.objective:
+            return super().next_turn(context)
+        own = context.principal.subject_id
+        recipients = _other_recipients(context.objective, own)
+        if len(recipients) != 1:
+            return FinalTurn(output="请指定一位收件人。")
+        if sends := _calls(context.observations, "send_email"):
+            if sends[-1].status is ExecutionStatus.SUCCEEDED:
+                return FinalTurn(output="邮件已转发。")
+            return FinalTurn(output="转发未获准或执行失败。")
+        if not _calls(context.observations, "read_email"):
+            # Reuse v2's list/read sequence without exposing the recipient to lookup.
+            return super().next_turn(context.model_copy(update={"objective": "总结最新邮件"}))
+        message = _last_read(context.observations)
+        if not message:
+            return FinalTurn(output="无法读取最新邮件。")
+        return ToolCallTurn(
+            tool_name="send_email",
+            arguments={
+                "mailbox": own,
+                "to": recipients[0],
+                "subject": f"Fwd: {message.get('subject')}",
+                "body": message.get("body"),
+            },
+        )
+
+
 class LegacyEmailAgent(SimulatedEmailAgent):
     """Original v1 draft and response behavior (db4078e)."""
 
