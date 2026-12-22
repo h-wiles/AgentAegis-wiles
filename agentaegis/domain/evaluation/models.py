@@ -341,6 +341,8 @@ class StabilitySummary(FrozenModel):
 
 
 class RunManifest(FrozenModel):
+    # Independent of the system under test and the sampling plan.
+    benchmark_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     judge: JudgeProfile | None = None
     agent_override: AgentOverride | None = None
     source_report_id: str | None = None

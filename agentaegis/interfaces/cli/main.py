@@ -16,6 +16,7 @@ from agentaegis.domain.evaluation.models import (
     MetricUnit,
 )
 from agentaegis.domain.runtime.models import ModelCallEvent
+from agentaegis.interfaces.cli.comparison import compare
 from agentaegis.ports.errors import AssetLoadError, AssetNotFoundError
 from agentaegis.registry import PluginNotFoundError
 
@@ -25,6 +26,7 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
+app.command()(compare)
 
 
 def _version_callback(value: bool) -> None:

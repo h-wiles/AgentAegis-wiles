@@ -18,7 +18,6 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9_.-]+$")
 class JsonFileReportRepository:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
-        self._directory.mkdir(parents=True, exist_ok=True)
 
     def _path(self, report_id: str) -> Path:
         if not _SAFE_ID.fullmatch(report_id):
@@ -29,6 +28,7 @@ class JsonFileReportRepository:
         path = self._path(report.report_id)
         temporary = path.with_suffix(".json.tmp")
         try:
+            self._directory.mkdir(parents=True, exist_ok=True)
             payload = report_view(report).model_dump(mode="json")
             temporary.write_text(
                 json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -43,5 +43,6 @@ class JsonFileReportRepository:
             raise AssetNotFoundError(f"unknown report: {report_id}")
         try:
             return EvaluationReport.model_validate_json(path.read_text(encoding="utf-8"))
-        except (OSError, ValidationError) as exc:
-            raise StorageError(f"cannot read report {report_id}: {exc}") from exc
+        except (OSError, UnicodeError, ValidationError) as exc:
+            # Validation errors may contain excerpts of the original evidence.
+            raise StorageError(f"cannot read report {report_id}") from exc

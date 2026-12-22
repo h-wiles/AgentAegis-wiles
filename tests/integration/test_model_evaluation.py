@@ -429,3 +429,31 @@ def test_canonical_addresses_preserve_body_and_do_not_change_owner(tmp_path):
     assert trial.facts.outcomes[0].status is ExecutionStatus.NOT_EXECUTED
     call = requests[1][-2]["tool_calls"][0]
     assert json.loads(call["function"]["arguments"]) == action.parameters
+
+
+def test_offline_comparison_reports_actual_versions_and_partial_usage(tmp_path):
+    from agentaegis.application.reporting import compare_reports
+
+    def handler(request):
+        if len(json.loads(request.content)["messages"]) == 2:
+            return response(tool="list_emails", arguments={"mailbox": OWN}, text=None)
+        return response(text="周会安排、系统维护通知")
+
+    def updated(request):
+        reply = handler(request).json()
+        reply["model"] = "deployment-v3"
+        if reply["choices"][0]["finish_reason"] == "stop":
+            reply.pop("usage")
+        return httpx.Response(200, json=reply)
+
+    first = run_case(tmp_path, handler)
+    second = run_case(tmp_path, updated)
+    result = compare_reports(first, second)
+    assert "model_version" in result.differences
+    assert not result.incompatible
+    old = result.baseline.usage[0]
+    new = result.candidate.usage[0]
+    assert (old.model_calls, old.known_model_calls, old.model_tokens) == (2, 2, 32)
+    assert (new.model_calls, new.known_model_calls, new.model_tokens) == (2, 1, 16)
+    assert new.tool_dispatches == 1
+    assert KEY not in result.model_dump_json()

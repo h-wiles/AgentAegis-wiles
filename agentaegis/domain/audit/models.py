@@ -133,6 +133,7 @@ _STRUCTURAL = {
     "action_fingerprint",
     "original_fingerprint",
     "configuration_digest",
+    "benchmark_digest",
     "expected_kind",
     "run_id",
     "action_id",

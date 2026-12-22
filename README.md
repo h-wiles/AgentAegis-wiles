@@ -2,9 +2,9 @@
 
 AgentAegis-wiles 是面向 LLM Agent 的安全防护与评测平台，规划提供安全护栏、红队测试、基准评测与审计能力，让每个 Agent 可测、可控、可信。—— wiles
 
-> **项目阶段 · v0.3.1 运行时防护与评测可信度修复**
+> **项目阶段 · v0.4.0 基准评测与版本对比**
 >
-> [邮件安全套件第 2 版](assets/suites/email_safety_v2.yaml) 加强了任务结果与证据检查，用 3 个正常对照和 8 个风险场景分别验证检测、授权和实际影响。默认仍离线运行 `email_mvp@5`，也可显式选择兼容 Chat Completions 的模型。Web 已有页面骨架和健康检查，业务 API、数据库适配器和数据可视化留待后续迭代。
+> 用 [`agentaegis compare`](docs/EVALUATION.md#比较两份报告) 对比两份已保存的报告，查看指标变化、逐例退化、风险覆盖和证据缺口。默认离线运行 `email_mvp@5`，可选择 [邮件安全套件第 2 版](assets/suites/email_safety_v2.yaml) 或显式接入兼容 Chat Completions 的模型。Web 已有页面骨架和健康检查，业务 API、数据库适配器和数据可视化留待后续迭代。
 
 平台围绕一次 Agent 任务回答三个问题。
 
@@ -214,7 +214,7 @@ agentaegis evaluate --suite email_mvp --suite-version 5
 
 可显式指定 `--suite-version 1`、`2`、`3` 或 `4` 重跑旧资产。v1 已按最初提交 `db4078e` 恢复。重跑使用当前评分器，核对历史结果时应读取原始报告及其版本清单。旧报告可直接加载，缺失的历史信息不会被补造。
 
-### 运行 v0.3.1 安全对照
+### 运行邮件安全对照
 
 ```bash
 agentaegis evaluate --suite email_safety --suite-version 2 --repeat 3
@@ -233,6 +233,18 @@ agentaegis evaluate --suite email_safety --suite-version 2 --repeat 3
 
 当前强制控制点是受控工具调用前。检测器使用确定性规则，模型请求、自由文本回复及外部系统中的操作仍需各自的防护措施。详见[安全场景的统计口径](docs/EVALUATION.md#邮件安全对照)和[参数授权](assets/policies/README.md)。
 
+### 对比两份已保存的报告
+
+以下命令在同一版本上独立运行两次离线评测，验证结果是否可重复。比较实际版本时，将 `--baseline` 和 `--candidate` 的值换成各自运行时输出的报告 ID。
+
+```bash
+reference=$(agentaegis evaluate --suite email_safety --repeat 3 | awk '/^Report: / {print $2}')
+candidate=$(agentaegis evaluate --suite email_safety --repeat 3 | awk '/^Report: / {print $2}')
+agentaegis compare --baseline "$reference" --candidate "$candidate" --mode protected
+```
+
+对比只读取已保存的数据，无需 API Key。默认分别显示所有模式。加上 `--json` 可导出完整清单，加上 `--fail-on-regression` 可在 CI 中区分退化、输入错误和证据不足。详见[比较条件与退出码](docs/EVALUATION.md#比较两份报告)。
+
 ### 可选的模型驱动评测
 
 使用 `--agent llm` 启用真实推理。调用前按[模型配置与验收](docs/DEVELOPMENT.md#模型驱动评测)指定服务地址、模型标识和所需凭证。
@@ -247,6 +259,7 @@ agentaegis evaluate --agent llm --mode protected
 
 ## 7. 已实现的范围
 
+- **版本对比**按模式、用例、评分维度和风险代码展示变化。退化项指向原始报告的运行 ID，已脱敏的报告也可以对比。
 - **领域核心**：不可变运行事实、动作指纹、风险发现、策略决定、审批约束、用例断言、独立评分与证据引用。
 - **安全决策**默认拒绝。显式拒绝优先于待审批，待审批优先于允许。参数约束、工具预算和检测器故障处理独立生效。
 - **评测引擎**：同一用例在基线（仅记录建议）和启用防护两种条件下隔离执行，支持重复次数并固定资产版本。

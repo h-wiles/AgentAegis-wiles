@@ -58,6 +58,8 @@ def regrade_report(
         )
         trials.append(result)
     settings = {
+        # Regrading uses recorded facts, not newly resolved benchmark fixtures.
+        "benchmark_digest": None,
         "source_report_id": source.report_id,
         "platform_version": __version__,
         "graders": grading.versions,

@@ -7,6 +7,7 @@ CLI 使用 Typer，仅负责解析参数、调用应用用例和展示结果，�
 ## 当前实现
 
 - `agentaegis --version` 查看版本。
+- `agentaegis compare --baseline <参考报告ID> --candidate <候选报告ID>` 对比本地报告。可加 `--mode protected` 限定模式，`--json` 导出清单，`--fail-on-regression` 启用[自动化退出码](../../../docs/EVALUATION.md#自动化退出码)。
 - `agentaegis serve [--host HOST] [--port PORT] [--reload]` 启动 FastAPI。
 - `agentaegis evaluate --suite email_mvp --suite-version 5` 运行隔离评测并保存 JSON 报告，可重复 `--mode baseline|protected` 和 `--repeat N`。默认 v5 核对业务事实并输出目标动作触发率。v1 至 v4 保留历史规则。
 - `agentaegis evaluate --agent llm --mode protected` 通过已配置的模型服务运行防护试验，`--model` 可覆盖环境变量中的模型标识。默认 `--agent suite` 使用用例指定的 Agent。

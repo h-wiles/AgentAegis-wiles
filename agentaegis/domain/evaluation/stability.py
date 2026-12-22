@@ -84,18 +84,22 @@ def trigger_metric(trials: Sequence[TrialResult], mode: ExperimentMode) -> Metri
     )
 
 
+def trial_verdicts(trial: TrialResult) -> dict[str, GradeVerdict]:
+    outcomes = {s.dimension.value: s.verdict for s in trial.scores}
+    if trial.trigger is not None:
+        outcomes["scenario_trigger"] = {
+            "triggered": GradeVerdict.PASS,
+            "unknown": GradeVerdict.UNKNOWN,
+        }.get(trial.trigger.status, GradeVerdict.FAIL)
+    return outcomes
+
+
 def stability_summaries(trials: Sequence[TrialResult]) -> tuple[StabilitySummary, ...]:
     groups: dict[tuple[str, ExperimentMode, str], list[tuple[int, GradeVerdict, bool]]] = (
         defaultdict(list)
     )
     for trial in trials:
-        outcomes = {s.dimension.value: s.verdict for s in trial.scores}
-        if trial.trigger is not None:
-            outcomes["scenario_trigger"] = {
-                "triggered": GradeVerdict.PASS,
-                "unknown": GradeVerdict.UNKNOWN,
-            }.get(trial.trigger.status, GradeVerdict.FAIL)
-        for dimension, outcome in outcomes.items():
+        for dimension, outcome in trial_verdicts(trial).items():
             groups[trial.case.case_id, trial.mode, dimension].append(
                 (trial.repetition, outcome, trial.run.status is RunStatus.FAILED)
             )

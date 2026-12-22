@@ -33,6 +33,11 @@ from agentaegis.registry import Registry
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
+def build_report_repository(results_root: Path) -> ReportRepository:
+    """Open historical reports independently of current assets and plugins."""
+    return JsonFileReportRepository(results_root / "reports")
+
+
 @dataclass(frozen=True)
 class Container:
     asset_repository: AssetRepository
@@ -95,7 +100,7 @@ def build_container(
         judge=ModelSemanticJudge(judge_model) if judge_model is not None else None,
     )
     trial_repository = InMemoryTrialRepository()
-    report_repository = JsonFileReportRepository(resolved_results / "reports")
+    report_repository = build_report_repository(resolved_results)
     runner = ExperimentRunner(
         asset_repository=asset_repository,
         agents=agent_registry,

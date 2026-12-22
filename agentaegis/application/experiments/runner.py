@@ -171,7 +171,19 @@ class ExperimentRunner:
                 }
             )
         canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
+        # Resolve the benchmark before redaction. Changing the agent, policy,
+        # platform or number of samples must not change the task definition.
+        benchmark = {
+            case.case_id: {
+                "case": case.model_dump(mode="json", exclude={"agent", "policy"}),
+                "fixture": assets[case.case_id].fixture.model_dump(mode="json"),
+                "rubric": assets[case.case_id].rubric.model_dump(mode="json"),
+            }
+            for case in suite.cases
+        }
+        benchmark_json = json.dumps(benchmark, sort_keys=True, separators=(",", ":"))
         return RunManifest(
+            benchmark_digest=hashlib.sha256(benchmark_json.encode()).hexdigest(),
             judge=self._grading.judge_profile,
             agent_override=self._agent_override,
             platform_version=__version__,
